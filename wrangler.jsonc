@@ -13,6 +13,8 @@
   },
   // Shared cache and search counters. Created automatically on first deploy.
   "kv_namespaces": [{ "binding": "CACHE" }],
+  // Keep any variables added in the Cloudflare dashboard when a new version deploys.
+  "keep_vars": true,
   "vars": {
     "MONTHLY_LIMIT": "225",
     "DEVICE_DAILY_LIMIT": "15"

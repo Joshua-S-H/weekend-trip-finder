@@ -32,7 +32,7 @@ The site itself is open to anyone with the link. Live price searches (which use 
 If you turned on Cloudflare Access earlier, switch it off: **Workers & Pages → weekend-trip-finder → Access** (or Settings → Domains & Routes) → remove protection.
 
 1. Sign up at https://serpapi.com/users/sign_up (free plan). Your **API key** is at https://serpapi.com/manage-api-key.
-2. In Cloudflare: **Workers & Pages → weekend-trip-finder → Settings → Variables and Secrets → Add**, and add two **Secrets**:
+2. In Cloudflare: **Workers & Pages → weekend-trip-finder → Settings → Variables and Secrets → Add**, and add two **Secrets** (set **Type** to **Secret**, not Text: secrets stay put when a new version deploys):
    - `SERPAPI_KEY`: the SerpApi key
    - `SITE_PASSCODE`: one easy word to give friends (not case sensitive). Changing it later logs every device out.
 3. Click **Deploy** if Cloudflare asks, then open the site, type the passcode in the Flights card and press **Get live prices for these dates**.
@@ -57,3 +57,4 @@ If you own a domain (or buy one, about £10 a year), add it under **Workers & Pa
 - **Build fails:** open the failed build's log in Cloudflare and paste the error into the project chat.
 - **Blank page:** check the build command is `npm run build` and that `wrangler.jsonc` is in the repo (it serves the `dist` folder).
 - **Passcode box says live prices aren't switched on:** both secrets in step 3 need to be set.
+- **Passcode or key keeps disappearing:** it was saved as Text. Delete it and add it again with Type **Secret**.
