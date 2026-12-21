@@ -33,6 +33,8 @@ const PASS_COOKIE = 'wtf_pass';
 const DEVICE_COOKIE = 'wtf_device';
 const YEAR = 60 * 60 * 24 * 365;
 const EXPLORE_TTL = 60 * 60 * 12; // 12 hours
+const FLIGHTS_TTL = 60 * 60 * 6; // 6 hours
+const COSTS_TTL = 60 * 60 * 24 * 30; // 30 days
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
@@ -46,6 +48,10 @@ export default {
           return await unlock(req, env);
         case '/api/explore':
           return await explore(req, env, url);
+        case '/api/flights':
+          return await flights(req, env, url);
+        case '/api/costs':
+          return await costs(env);
         default:
           return json({ error: 'not-found' }, 404);
       }
@@ -144,6 +150,39 @@ async function unlock(req: Request, env: Env): Promise<Response> {
   return json({ ok: true }, 200, headers);
 }
 
+/** Checks the passcode and limits before spending a SerpApi search. Returns an error response, or the device id. */
+async function canSpend(req: Request, env: Env, headers: Headers): Promise<Response | string> {
+  if (!env.SERPAPI_KEY) return json({ error: 'not-configured', message: 'Live prices are not set up yet.' }, 503);
+  let device = cookies(req)[DEVICE_COOKIE];
+  if (!device) {
+    device = crypto.randomUUID();
+    headers.append('set-cookie', cookie(DEVICE_COOKIE, device));
+  }
+  const c = await counts(env, device);
+  const l = limits(env);
+  if (c.used >= l.monthly) return json({ error: 'monthly-limit', message: 'This month’s live searches are used up. Saved results still work.' }, 429);
+  if (c.deviceToday >= l.daily) return json({ error: 'daily-limit', message: `You’ve used today’s ${l.daily} live searches on this device.` }, 429);
+  return device;
+}
+
+async function serpapi(env: Env, device: string, params: Record<string, string>): Promise<Record<string, any> | null> {
+  const q = new URLSearchParams({ currency: 'GBP', gl: 'uk', hl: 'en-GB', ...params, api_key: env.SERPAPI_KEY! });
+  let res: Response;
+  try {
+    res = await fetch(`https://serpapi.com/search?${q}`);
+  } catch (e) {
+    console.error('SerpApi unreachable', e);
+    return null;
+  }
+  await bump(env, device); // SerpApi counts the search even if it fails
+  const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+  if (!res.ok || data.error) {
+    console.error('SerpApi error', res.status, data.error);
+    return null;
+  }
+  return data;
+}
+
 async function explore(req: Request, env: Env, url: URL): Promise<Response> {
   if (!(await isUnlocked(req, env))) return json({ error: 'locked', message: 'Enter the passcode to use live prices.' }, 401);
 
@@ -160,44 +199,19 @@ async function explore(req: Request, env: Env, url: URL): Promise<Response> {
   if (hit) return json({ cached: true, ...(hit as object) });
   if (cacheOnly) return json({ cached: false, destinations: null });
 
-  if (!env.SERPAPI_KEY) return json({ error: 'not-configured', message: 'Live prices are not set up yet.' }, 503);
-  let device = cookies(req)[DEVICE_COOKIE];
   const headers = new Headers();
-  if (!device) {
-    device = crypto.randomUUID();
-    headers.append('set-cookie', cookie(DEVICE_COOKIE, device));
-  }
-  const c = await counts(env, device);
-  const l = limits(env);
-  if (c.used >= l.monthly) return json({ error: 'monthly-limit', message: 'This month’s live searches are used up. Saved results still work.' }, 429);
-  if (c.deviceToday >= l.daily) return json({ error: 'daily-limit', message: `You’ve used today’s ${l.daily} live searches on this device.` }, 429);
-
-  const q = new URLSearchParams({
+  const device = await canSpend(req, env, headers);
+  if (typeof device !== 'string') return device;
+  const data = await serpapi(env, device, {
     engine: 'google_travel_explore',
     departure_id: from.join(','),
     outbound_date: out,
     return_date: back,
-    currency: 'GBP',
-    gl: 'uk',
-    hl: 'en-GB',
     travel_mode: '1',
-    api_key: env.SERPAPI_KEY,
   });
-  let res: Response;
-  try {
-    res = await fetch(`https://serpapi.com/search?${q}`);
-  } catch (e) {
-    console.error('SerpApi unreachable', e);
-    return json({ error: 'upstream', message: 'Couldn’t reach Google Flights. Try again in a bit.' }, 502, headers);
-  }
-  await bump(env, device); // SerpApi counts the search even if it fails
-  const data = (await res.json().catch(() => ({}))) as { error?: string; destinations?: Record<string, any>[] };
-  if (!res.ok || data.error) {
-    console.error('SerpApi error', res.status, data.error);
-    return json({ error: 'upstream', message: 'Google Flights didn’t answer. Try again in a bit.' }, 502, headers);
-  }
+  if (!data) return json({ error: 'upstream', message: 'Google Flights didn’t answer. Try again in a bit.' }, 502, headers);
 
-  const destinations: LiveDestination[] = (data.destinations || [])
+  const destinations: LiveDestination[] = ((data.destinations as Record<string, any>[]) || [])
     .filter((d) => d.destination_airport?.code && typeof d.flight_price === 'number')
     .map((d) => ({
       code: String(d.destination_airport.code),
@@ -214,4 +228,103 @@ async function explore(req: Request, env: Env, url: URL): Promise<Response> {
   const payload = { destinations, fetchedAt: new Date().toISOString() };
   if (env.CACHE) await env.CACHE.put(key, JSON.stringify(payload), { expirationTtl: EXPLORE_TTL });
   return json({ cached: false, ...payload }, 200, headers);
+}
+
+// ---------- exact flight times
+
+export interface FlightCheck {
+  ok: boolean;
+  price?: number;
+  depart?: string;
+  arrive?: string;
+  stops?: number;
+  airline?: string;
+  minutes?: number;
+  link?: string;
+}
+
+/** Cheapest round trip whose outbound departs, and return arrives, inside the given hour windows. */
+async function flights(req: Request, env: Env, url: URL): Promise<Response> {
+  if (!(await isUnlocked(req, env))) return json({ error: 'locked', message: 'Enter the passcode to use live prices.' }, 401);
+  const p = url.searchParams;
+  const from = (p.get('from') || '').toUpperCase().split(',').filter((c) => /^[A-Z]{3}$/.test(c)).slice(0, 8);
+  const to = (p.get('to') || '').toUpperCase();
+  const out = p.get('out') || '';
+  const back = p.get('back') || '';
+  const ot = p.get('ot') || ''; // "dep_from,dep_to"
+  const rt = p.get('rt') || ''; // "arr_from,arr_to"
+  const isDate = (d: string) => /^\d{4}-\d\d-\d\d$/.test(d);
+  const isHours = (h: string) => /^\d{1,2},\d{1,2}$/.test(h) && h.split(',').every((n) => +n >= 0 && +n <= 23);
+  if (!from.length || !/^[A-Z]{3}$/.test(to) || !isDate(out) || !isDate(back) || back < out || !isHours(ot) || !isHours(rt))
+    return json({ error: 'bad-request', message: 'Missing airports, dates or times.' }, 400);
+
+  const key = `flights:${[...from].sort().join(',')}:${to}:${out}:${back}:${ot}:${rt}`;
+  const hit = env.CACHE ? await env.CACHE.get(key, 'json') : null;
+  if (hit) return json({ cached: true, result: hit });
+
+  const headers = new Headers();
+  const device = await canSpend(req, env, headers);
+  if (typeof device !== 'string') return device;
+  const data = await serpapi(env, device, {
+    engine: 'google_flights',
+    type: '1',
+    departure_id: from.join(','),
+    arrival_id: to,
+    outbound_date: out,
+    return_date: back,
+    outbound_times: ot,
+    return_times: `0,23,${rt}`,
+  });
+  if (!data) return json({ error: 'upstream', message: 'Google Flights didn’t answer. Try again in a bit.' }, 502, headers);
+
+  const all = [...((data.best_flights as any[]) || []), ...((data.other_flights as any[]) || [])].filter((f) => typeof f.price === 'number');
+  all.sort((a, b) => a.price - b.price);
+  const best = all[0];
+  const link = typeof data.search_metadata?.google_flights_url === 'string' ? data.search_metadata.google_flights_url : '';
+  const result: FlightCheck = best
+    ? {
+        ok: true,
+        price: best.price,
+        depart: String(best.flights?.[0]?.departure_airport?.time || ''),
+        arrive: String(best.flights?.[best.flights.length - 1]?.arrival_airport?.time || ''),
+        stops: Math.max(0, (best.flights?.length || 1) - 1),
+        airline: String(best.flights?.[0]?.airline || ''),
+        minutes: Number(best.total_duration) || undefined,
+        link: link.startsWith('https://') ? link : '',
+      }
+    : { ok: false, link: link.startsWith('https://') ? link : '' };
+  if (env.CACHE) await env.CACHE.put(key, JSON.stringify(result), { expirationTtl: FLIGHTS_TTL });
+  return json({ cached: false, result }, 200, headers);
+}
+
+// ---------- cost level
+
+/**
+ * How expensive each country is compared with the UK, from World Bank data:
+ * PPP conversion factor (local currency per international $) divided by the
+ * exchange rate (local currency per US$) gives the price level; we divide by the UK's.
+ */
+async function costs(env: Env): Promise<Response> {
+  const hit = env.CACHE ? await env.CACHE.get('costs:v1', 'json') : null;
+  if (hit) return json(hit, 200, new Headers({ 'x-cache': 'hit' }));
+  const get = async (indicator: string) => {
+    const res = await fetch(`https://api.worldbank.org/v2/country/all/indicator/${indicator}?format=json&mrnev=1&per_page=400`);
+    const body = (await res.json()) as [unknown, { country: { id: string }; value: number | null }[] | null];
+    const out = new Map<string, number>();
+    for (const r of body?.[1] || []) if (r.value && /^[A-Z]{2}$/.test(r.country.id)) out.set(r.country.id, r.value);
+    return out;
+  };
+  const [ppp, fx] = await Promise.all([get('PA.NUS.PPP'), get('PA.NUS.FCRF')]);
+  const level = new Map<string, number>();
+  for (const [cc, v] of ppp) {
+    const rate = fx.get(cc);
+    if (rate) level.set(cc, v / rate);
+  }
+  const uk = level.get('GB');
+  if (!uk) return json({ error: 'upstream', message: 'Cost data isn’t available right now.' }, 502);
+  const relative: Record<string, number> = {};
+  for (const [cc, v] of level) relative[cc] = Math.round((v / uk) * 100) / 100;
+  const payload = { relative, source: 'World Bank', fetchedAt: new Date().toISOString() };
+  if (env.CACHE) await env.CACHE.put('costs:v1', JSON.stringify(payload), { expirationTtl: COSTS_TTL });
+  return json(payload);
 }

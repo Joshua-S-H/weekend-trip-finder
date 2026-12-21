@@ -28,12 +28,19 @@ export interface Pair {
   km: number;
 }
 
+/** Real door-to-door minutes from an airport to a city: [car, public transport]. */
+export type Route = [number | null, number | null];
+
 export interface TripData {
   airports: Airport[];
   cities: City[];
   pairs: Pair[];
   world: Topology;
+  /** Keyed by routeKey(). Empty until the route-times job has run. */
+  routes: Map<string, Route>;
 }
+
+export const routeKey = (iata: string, city: City) => `${iata}|${city.name}|${city.cc}`;
 
 type Columnar = { cols: string[]; rows: unknown[][] };
 
@@ -44,11 +51,12 @@ async function getJson<T>(file: string): Promise<T> {
 }
 
 export async function loadData(): Promise<TripData> {
-  const [a, c, p, world] = await Promise.all([
+  const [a, c, p, world, r] = await Promise.all([
     getJson<Columnar>('airports.json'),
     getJson<Columnar>('cities.json'),
     getJson<[number, number, number][]>('pairs.json'),
     getJson<Topology>('world-110m.json'),
+    getJson<{ routes: Record<string, Route> }>('routes.json').catch(() => ({ routes: {} })),
   ]);
   const airports: Airport[] = a.rows.map((r, i) => ({
     i,
@@ -69,7 +77,7 @@ export async function loadData(): Promise<TripData> {
     pop: r[4] as number,
   }));
   const pairs: Pair[] = p.map(([city, airport, km]) => ({ city, airport, km }));
-  return { airports, cities, pairs, world };
+  return { airports, cities, pairs, world, routes: new Map(Object.entries(r.routes || {})) };
 }
 
 const regionNames = new Intl.DisplayNames(['en-GB'], { type: 'region' });

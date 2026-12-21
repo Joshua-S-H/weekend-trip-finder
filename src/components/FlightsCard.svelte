@@ -74,7 +74,7 @@
 
   {#if live.results}
     <Slider label="Max return price" display="£{filters.maxPrice}" min={20} max={1000} step={10} bind:value={filters.maxPrice} />
-    <p class="small">Prices are per person, return, from Google Flights. Leave and return times aren’t checked yet.</p>
+    <p class="small">Prices are per person, return, from Google Flights. Press “Check times” in the table to check your leave and return windows.</p>
   {:else}
     <Slider label="Max return price" display="—" min={20} max={1000} value={filters.maxPrice} disabled note="Get live prices above to use this." />
     <p class="small">Flight times are estimates from distance until live prices are loaded.</p>

@@ -2,10 +2,22 @@
   import type { PairResult } from '../lib/match';
   import { countryName } from '../lib/data';
   import { formatHours, formatPop } from '../lib/geo';
+  import { COST_LABEL } from '../lib/extras.svelte';
+  import type { FlightCheck } from '../lib/live.svelte';
 
-  let { pairs, live = false, hovered = $bindable() }: { pairs: PairResult[]; live?: boolean; hovered: string | null } = $props();
+  type CheckState = FlightCheck | 'busy' | { error: string } | undefined;
+  interface Props {
+    pairs: PairResult[];
+    live?: boolean;
+    hovered: string | null;
+    /** Current exact-time check for an airport. */
+    checkState?: (iata: string) => CheckState;
+    onCheck?: (iata: string) => void;
+    canCheck?: boolean;
+  }
+  let { pairs, live = false, hovered = $bindable(), checkState, onCheck, canCheck = false }: Props = $props();
 
-  type Col = 'city' | 'country' | 'pop' | 'airport' | 'flight' | 'taxi' | 'price';
+  type Col = 'city' | 'country' | 'pop' | 'airport' | 'flight' | 'taxi' | 'train' | 'price' | 'weather' | 'cost';
   let sort = $state<{ col: Col; dir: 1 | -1 }>({ col: 'flight', dir: 1 });
   let limit = $state(50);
 
@@ -16,7 +28,10 @@
     airport: (p) => p.airport.iata,
     flight: (p) => p.flightH,
     taxi: (p) => p.taxiMin,
-    price: (p) => p.live?.price ?? Infinity,
+    train: (p) => p.trainMin ?? Infinity,
+    price: (p) => (p.check?.ok ? p.check.price! : (p.live?.price ?? Infinity)),
+    weather: (p) => -(p.weather?.high ?? -99),
+    cost: (p) => p.cost ?? 9,
   };
   const sorted = $derived.by(() => {
     const f = value[sort.col];
@@ -25,7 +40,9 @@
       return (typeof x === 'number' ? x - (y as number) : x.localeCompare(y as string)) * sort.dir;
     });
   });
-  const rows = $derived(sorted.slice(0, limit));
+  const rows = $derived(sorted.slice(0, limit).map((p) => ({ p, c: checkState?.(p.airport.iata) })));
+  const hasTrain = $derived(pairs.some((p) => p.trainMin !== null));
+  const hasWeather = $derived(pairs.some((p) => p.weather));
 
   function by(col: Col) {
     sort = sort.col === col ? { col, dir: sort.dir === 1 ? -1 : 1 } : { col, dir: col === 'pop' ? -1 : 1 };
@@ -35,20 +52,30 @@
     ['airport', 'Airport', false],
     ['city', 'City', false],
     ['country', 'Country', false],
-    ['pop', 'Population', true],
+    ['pop', 'People', true],
     ...(live ? [['price', 'Return', true] as [Col, string, boolean]] : []),
     ['flight', live ? 'Flight' : 'Flight ≈', true],
-    ['taxi', 'Taxi ≈', true],
+    ['taxi', 'Taxi', true],
+    ...(hasTrain ? [['train', 'Train', true] as [Col, string, boolean]] : []),
+    ...(hasWeather ? [['weather', 'Weather', true] as [Col, string, boolean]] : []),
+    ['cost', 'Cost', false],
   ]);
   $effect(() => {
     if (live) sort = { col: 'price', dir: 1 };
   });
+
+  const time = (s?: string) => (s ? s.slice(11, 16) : '');
+  const dayName = (s?: string) => (s ? new Date(s.replace(' ', 'T')).toLocaleDateString('en-GB', { weekday: 'short' }) : '');
+  const isCheck = (c: CheckState): c is FlightCheck => !!c && c !== 'busy' && !('error' in c);
 </script>
 
 <section class="results" aria-labelledby="results-title">
   <div class="head">
     <h2 id="results-title">{pairs.length.toLocaleString()} {pairs.length === 1 ? 'pair fits' : 'pairs fit'}</h2>
-    <p>One row per airport and city, so an airport near two cities gets two rows. Hover a row to find it on the map.</p>
+    <p>
+      One row per airport and city. Hover a row to find it on the map.
+      {#if live}Press “Check times” to see if there’s a flight inside your leave and return windows (uses 1 search; shared with friends for 6 hours).{/if}
+    </p>
   </div>
   {#if pairs.length === 0}
     <p class="empty">Nothing fits yet. Try a longer flight time, a bigger taxi time or a wider city size.</p>
@@ -64,10 +91,11 @@
                 </button>
               </th>
             {/each}
+            {#if live}<th scope="col"><span class="th">Your times</span></th>{/if}
           </tr>
         </thead>
         <tbody>
-          {#each rows as p (p.key)}
+          {#each rows as { p, c } (p.key)}
             <tr
               class={{ hot: hovered === p.key }}
               onmouseenter={() => (hovered = p.key)}
@@ -81,11 +109,36 @@
               <td class="num">{formatPop(p.city.pop)}</td>
               {#if live}
                 <td class="num">
-                  {#if p.live}{#if p.live.link}<a href={p.live.link} target="_blank" rel="noopener">£{p.live.price}</a>{:else}£{p.live.price}{/if}{#if p.live.stops} <span class="stops">{p.live.stops} stop{p.live.stops > 1 ? 's' : ''}</span>{/if}{/if}
+                  {#if isCheck(c) && c.ok}
+                    {#if c.link}<a href={c.link} target="_blank" rel="noopener">£{c.price}</a>{:else}£{c.price}{/if}
+                  {:else if p.live}
+                    {#if p.live.link}<a href={p.live.link} target="_blank" rel="noopener">£{p.live.price}</a>{:else}£{p.live.price}{/if}{#if p.live.stops} <span class="sub">{p.live.stops} stop{p.live.stops > 1 ? 's' : ''}</span>{/if}
+                  {/if}
                 </td>
               {/if}
               <td class="num">{formatHours(p.flightH)}</td>
-              <td class="num">{p.taxiMin} min</td>
+              <td class="num">{p.taxiReal ? '' : '≈ '}{p.taxiMin} min</td>
+              {#if hasTrain}<td class="num">{p.trainMin === null ? '—' : `${p.trainMin} min`}</td>{/if}
+              {#if hasWeather}
+                <td class="num">{#if p.weather}{p.weather.high}° <span class="sub">{p.weather.rain} mm</span>{:else}—{/if}</td>
+              {/if}
+              <td>{p.cost ? COST_LABEL[p.cost] : '—'}</td>
+              {#if live}
+                <td class="check">
+                  {#if c === 'busy'}
+                    Checking…
+                  {:else if isCheck(c)}
+                    {#if c.ok}
+                      <span class="ok">{dayName(c.depart)} {time(c.depart)} out · home {dayName(c.arrive)} {time(c.arrive)}</span>
+                    {:else}
+                      <span class="no">No flights in your windows</span>
+                    {/if}
+                  {:else}
+                    {#if c && 'error' in c}<span class="no">{c.error}</span>{/if}
+                    <button type="button" disabled={!canCheck} onclick={() => onCheck?.(p.airport.iata)}>Check times</button>
+                  {/if}
+                </td>
+              {/if}
             </tr>
           {/each}
         </tbody>
@@ -135,10 +188,12 @@
     padding: 0;
     white-space: nowrap;
   }
-  thead button {
+  thead button,
+  .th {
+    display: block;
     width: 100%;
     min-height: 40px;
-    padding: 8px 12px;
+    padding: 11px 12px 8px;
     border: 0;
     background: none;
     color: inherit;
@@ -148,6 +203,9 @@
     text-transform: uppercase;
     text-align: inherit;
     cursor: pointer;
+  }
+  .th {
+    cursor: default;
   }
   td,
   tbody th {
@@ -162,6 +220,7 @@
   .num {
     text-align: right;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   thead .num {
     text-align: right;
@@ -171,12 +230,36 @@
     color: var(--red);
     font-size: 16px;
   }
-  .stops {
-    font-size: 12px;
+  .aname,
+  .sub {
     color: var(--ink-soft);
   }
-  .aname {
-    color: var(--ink-soft);
+  .sub {
+    font-size: 12px;
+  }
+  .check {
+    min-width: 150px;
+    font-size: 13px;
+  }
+  .check button {
+    min-height: 32px;
+    padding: 0 10px;
+    border: 2px solid var(--ink);
+    background: var(--ochre);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .check button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .ok {
+    font-weight: 700;
+  }
+  .no {
+    display: block;
+    color: var(--red);
+    font-weight: 700;
   }
   tr.hot td,
   tr.hot th {

@@ -13,6 +13,27 @@ export interface LiveDestination {
   link: string;
 }
 
+export interface FlightCheck {
+  ok: boolean;
+  price?: number;
+  depart?: string;
+  arrive?: string;
+  stops?: number;
+  airline?: string;
+  minutes?: number;
+  link?: string;
+}
+
+/** Hour windows for SerpApi's outbound_times / return_times: "from,to" where "to" is the last starting hour. */
+export function hourWindow(fromIso: string, toIso: string): string {
+  const a = Number(fromIso.slice(11, 13)) || 0;
+  if (fromIso.slice(0, 10) !== toIso.slice(0, 10)) return `${a},23`;
+  const h = Number(toIso.slice(11, 13)) || 0;
+  const m = Number(toIso.slice(14, 16)) || 0;
+  const b = Math.max(a, m === 0 ? h - 1 : h);
+  return `${a},${Math.min(23, b)}`;
+}
+
 type Status = 'unknown' | 'offline' | 'not-configured' | 'locked' | 'ready';
 
 async function api<T>(path: string, init?: RequestInit): Promise<{ ok: boolean; status: number; body: T }> {
@@ -101,6 +122,35 @@ class Live {
     this.results = null;
     this.searchKey = '';
     this.fetchedAt = '';
+  }
+
+  /** Exact-time checks, by "searchKey|windows|IATA". */
+  times = $state(new Map<string, FlightCheck | 'busy' | { error: string }>());
+
+  timesKey(windows: string, iata: string) {
+    return `${this.searchKey}|${windows}|${iata}`;
+  }
+
+  async checkTimes(from: string[], to: string, out: string, back: string, ot: string, rt: string) {
+    const key = this.timesKey(`${ot}|${rt}`, to);
+    const set = (v: FlightCheck | 'busy' | { error: string }) => {
+      const next = new Map(this.times);
+      next.set(key, v);
+      this.times = next;
+    };
+    set('busy');
+    try {
+      const q = new URLSearchParams({ from: from.join(','), to, out, back, ot, rt });
+      const r = await api<{ result?: FlightCheck; message?: string; error?: string }>(`api/flights?${q}`);
+      if (!r.ok || !r.body.result) {
+        if (r.body.error === 'locked') this.status = 'locked';
+        set({ error: r.body.message || 'Couldn’t check times.' });
+      } else set(r.body.result);
+    } catch {
+      set({ error: 'Couldn’t reach the server.' });
+    } finally {
+      void this.refreshStatus();
+    }
   }
 }
 

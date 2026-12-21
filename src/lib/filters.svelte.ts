@@ -41,6 +41,10 @@ class Filters {
   popMin = $state(100_000);
   popMax = $state(POP_MAX);
   maxTaxi = $state(45);
+  maxTrain = $state(125);
+  minTemp = $state(-10);
+  maxRain = $state(20);
+  maxCost = $state<1 | 2 | 3>(3);
   countryMode = $state<CountryMode>('block');
   countries = $state<string[]>([]);
   view = $state<View>('airports');
@@ -74,6 +78,11 @@ class Filters {
     this.popMin = num('popMin', POP_MIN, POP_MAX) ?? this.popMin;
     this.popMax = num('popMax', POP_MIN, POP_MAX) ?? this.popMax;
     this.maxTaxi = num('taxi', 5, 180) ?? this.maxTaxi;
+    this.maxTrain = num('train', 10, 125) ?? this.maxTrain;
+    this.minTemp = num('temp', -10, 35) ?? this.minTemp;
+    this.maxRain = num('rain', 0, 20) ?? this.maxRain;
+    const cost = num('cost', 1, 3);
+    if (cost) this.maxCost = Math.round(cost) as 1 | 2 | 3;
     const mode = q.get('countryMode');
     if (mode === 'only' || mode === 'block') this.countryMode = mode;
     if (q.has('countries')) this.countries = list('countries').filter((c) => c.length === 2);
@@ -94,6 +103,10 @@ class Filters {
     q.set('popMin', String(this.popMin));
     q.set('popMax', String(this.popMax));
     q.set('taxi', String(this.maxTaxi));
+    if (this.maxTrain < 125) q.set('train', String(this.maxTrain));
+    if (this.minTemp > -10) q.set('temp', String(this.minTemp));
+    if (this.maxRain < 20) q.set('rain', String(this.maxRain));
+    if (this.maxCost < 3) q.set('cost', String(this.maxCost));
     q.set('countryMode', this.countryMode);
     if (this.countries.length) q.set('countries', this.countries.join(','));
     q.set('view', this.view);

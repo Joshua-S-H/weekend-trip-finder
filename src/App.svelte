@@ -3,7 +3,8 @@
   import { loadData, type TripData } from './lib/data';
   import { filters, type View } from './lib/filters.svelte';
   import { match } from './lib/match';
-  import { live } from './lib/live.svelte';
+  import { live, hourWindow } from './lib/live.svelte';
+  import { weather, cost } from './lib/extras.svelte';
   import MapView from './components/MapView.svelte';
   import FlightsCard from './components/FlightsCard.svelte';
   import CitiesCard from './components/CitiesCard.svelte';
@@ -17,6 +18,7 @@
 
   loadData().then((d) => (data = d)).catch((e) => (error = String(e.message ?? e)));
   live.refreshStatus();
+  cost.load();
 
   // When the airports or dates change, pick up saved live results for free (never spends a search).
   $effect(() => {
@@ -43,9 +45,37 @@
           countries: filters.countries,
           live: liveNow,
           maxPrice: filters.maxPrice,
+          maxTrain: filters.maxTrain,
+          weather: weather.byCity,
+          minTemp: filters.minTemp,
+          maxRain: filters.maxRain,
+          costRel: cost.relative,
+          maxCost: filters.maxCost,
+          timeCheck: (iata) => {
+            const c = live.times.get(live.timesKey(windows, iata));
+            return c && c !== 'busy' && !('error' in c) ? c : undefined;
+          },
         })
       : null,
   );
+
+  // Hour windows for exact-time checks, from the leave and return date-times.
+  const windows = $derived(`${hourWindow(filters.leaveFrom, filters.leaveTo)}|${hourWindow(filters.returnFrom, filters.returnTo)}`);
+  function checkTimes(iata: string) {
+    const [ot, rt] = windows.split('|');
+    live.checkTimes(filters.originCodes, iata, filters.leaveFrom.slice(0, 10), filters.returnFrom.slice(0, 10), ot, rt);
+  }
+
+  // Load weather for the cities that pass every other filter (debounced, only what's missing).
+  let weatherTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const cands = result?.weatherCandidates ?? [];
+    const start = filters.leaveFrom.slice(0, 10);
+    const end = filters.returnTo.slice(0, 10);
+    clearTimeout(weatherTimer);
+    weatherTimer = setTimeout(() => untrack(() => weather.load(cands, start, end)), 600);
+  });
+  const routesReady = $derived(data ? new Set([...data.routes.keys()].map((k) => k.split('|')[0])).size : 0);
 
   const ukAirports = $derived(data ? data.airports.filter((a) => a.cc === 'GB').sort((a, b) => (a.town || a.name).localeCompare(b.town || b.name)) : []);
   const countryCodes = $derived(data ? [...new Set(data.cities.map((c) => c.cc))] : []);
@@ -112,16 +142,23 @@
       </div>
       <div class={['filters', { 'open-flights': drawer === 'flights', 'open-cities': drawer === 'cities' }]}>
         <div class="f-flights"><FlightsCard {ukAirports} /></div>
-        <div class="f-cities"><CitiesCard {countryCodes} /></div>
+        <div class="f-cities"><CitiesCard {countryCodes} {routesReady} /></div>
       </div>
     </main>
 
-    <PairsTable pairs={result.pairs} live={!!liveNow} bind:hovered />
+    <PairsTable
+      pairs={result.pairs}
+      live={!!liveNow}
+      bind:hovered
+      checkState={(iata) => live.times.get(live.timesKey(windows, iata))}
+      onCheck={checkTimes}
+      canCheck={live.status === 'ready' && live.left > 0 && live.deviceLeft > 0}
+    />
   {/if}
 
   <footer>
     <p>
-      Without live prices, flight times are estimates from distance. Taxi times are always estimates for now. Exact flight times, train times, weather and cost level come next.
+      Without live prices, flight times are estimates from distance; taxi times marked ≈ are estimates too. Prices from Google Flights via SerpApi; weather from Open-Meteo; cost levels from the World Bank; taxi and train times from Transitous.
       Airports from <a href="https://ourairports.com/data/">OurAirports</a>; cities and map from <a href="https://www.naturalearthdata.com/">Natural Earth</a>.
     </p>
   </footer>

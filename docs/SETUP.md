@@ -39,6 +39,15 @@ If you turned on Cloudflare Access earlier, switch it off: **Workers & Pages →
 
 Limits built in: 225 live searches a month for everyone (25 kept spare), 15 a day per device, and any search a friend already ran in the last 12 hours is free. The shared cache lives in a Workers KV store that the first deploy creates automatically.
 
+## 4. Make the repo public (for train and taxi times)
+
+Train and taxi times come from Transitous, a free, open route planner that only serves open-source projects. Nothing secret is in the repo (keys live in Cloudflare), and it has an MIT licence.
+
+1. On GitHub open **weekend-trip-finder → Settings → General**, scroll to **Danger Zone**, click **Change visibility → Make public**, and confirm.
+2. Open the **Actions** tab, pick **Route times**, and click **Run workflow** to start straight away (it also runs by itself every night).
+
+Each run works out times for 300 airports, nearest to the UK first, and commits them, which redeploys the site. All of Europe is done after the first couple of runs and the whole world in about 9 days. Until an airport is done, its taxi times show as estimates (≈) and it has no train time.
+
 ## Optional: your own domain
 
 If you own a domain (or buy one, about £10 a year), add it under **Workers & Pages → weekend-trip-finder → Settings → Domains & Routes → Add → Custom domain**.
