@@ -13,14 +13,22 @@ export interface LiveDestination {
   link: string;
 }
 
+export interface FlightOption {
+  depart: string;
+  arrive: string;
+  from: string;
+  to: string;
+  stops: number;
+  airline: string;
+  minutes: number;
+  price: number;
+}
+
 export interface FlightCheck {
   ok: boolean;
   price?: number;
-  depart?: string;
-  arrive?: string;
-  stops?: number;
-  airline?: string;
-  minutes?: number;
+  outbound?: FlightOption[];
+  returns?: FlightOption[];
   link?: string;
 }
 

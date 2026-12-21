@@ -3,7 +3,7 @@
   import { countryName } from '../lib/data';
   import { formatHours, formatPop } from '../lib/geo';
   import { COST_LABEL } from '../lib/extras.svelte';
-  import type { FlightCheck } from '../lib/live.svelte';
+  import type { FlightCheck, FlightOption } from '../lib/live.svelte';
 
   type CheckState = FlightCheck | 'busy' | { error: string } | undefined;
   interface Props {
@@ -13,9 +13,11 @@
     /** Current exact-time check for an airport. */
     checkState?: (iata: string) => CheckState;
     onCheck?: (iata: string) => void;
+    onCheckMany?: (iatas: string[]) => void;
     canCheck?: boolean;
+    searchesLeft?: number;
   }
-  let { pairs, live = false, hovered = $bindable(), checkState, onCheck, canCheck = false }: Props = $props();
+  let { pairs, live = false, hovered = $bindable(), checkState, onCheck, onCheckMany, canCheck = false, searchesLeft = 0 }: Props = $props();
 
   type Col = 'city' | 'country' | 'pop' | 'airport' | 'flight' | 'taxi' | 'train' | 'price' | 'weather' | 'cost';
   let sort = $state<{ col: Col; dir: 1 | -1 }>({ col: 'flight', dir: 1 });
@@ -65,7 +67,21 @@
   });
 
   const time = (s?: string) => (s ? s.slice(11, 16) : '');
-  const dayName = (s?: string) => (s ? new Date(s.replace(' ', 'T')).toLocaleDateString('en-GB', { weekday: 'short' }) : '');
+  const day = (s?: string) =>
+    s ? new Date(`${s.slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+  const leg = (o: FlightOption) => `${day(o.depart)} ${time(o.depart)} ${o.from} → ${time(o.arrive)} ${o.to}${day(o.arrive) !== day(o.depart) ? ` (${day(o.arrive)})` : ''}`;
+  const legNote = (o: FlightOption) => `${o.stops ? `${o.stops} stop${o.stops > 1 ? 's' : ''}` : 'direct'}${o.airline ? ` · ${o.airline}` : ''}`;
+
+  /** The cheapest few airports in view that haven't been checked yet. */
+  const toCheck = $derived.by(() => {
+    const seen = new Set<string>();
+    for (const { p, c } of sorted.map((p) => ({ p, c: checkState?.(p.airport.iata) }))) {
+      if (c || seen.has(p.airport.iata)) continue;
+      seen.add(p.airport.iata);
+      if (seen.size >= 5) break;
+    }
+    return [...seen];
+  });
   const isCheck = (c: CheckState): c is FlightCheck => !!c && c !== 'busy' && !('error' in c);
 </script>
 
@@ -74,8 +90,13 @@
     <h2 id="results-title">{pairs.length.toLocaleString()} {pairs.length === 1 ? 'pair fits' : 'pairs fit'}</h2>
     <p>
       One row per airport and city. Hover a row to find it on the map.
-      {#if live}Press “Check times” to see if there’s a flight inside your leave and return windows (uses 1 search; shared with friends for 6 hours).{/if}
+      {#if live}“Check times” finds flights out and back inside your windows (2 searches each; free for friends for 6 hours after).{/if}
     </p>
+    {#if live && toCheck.length}
+      <button type="button" class="batch" disabled={!canCheck || searchesLeft < toCheck.length * 2} onclick={() => onCheckMany?.(toCheck)}>
+        Check times for the {toCheck.length} cheapest ({toCheck.length * 2} searches)
+      </button>
+    {/if}
   </div>
   {#if pairs.length === 0}
     <p class="empty">Nothing fits yet. Try a longer flight time, a bigger taxi time or a wider city size.</p>
@@ -129,7 +150,20 @@
                     Checking…
                   {:else if isCheck(c)}
                     {#if c.ok}
-                      <span class="ok">{dayName(c.depart)} {time(c.depart)} out · home {dayName(c.arrive)} {time(c.arrive)}</span>
+                      <div class="legs">
+                        <span class="dir">Out</span>
+                        <ul>
+                          {#each c.outbound ?? [] as o, i (i)}<li class={{ first: i === 0 }}>{leg(o)} <span class="sub">{legNote(o)}</span></li>{/each}
+                        </ul>
+                        <span class="dir">Back</span>
+                        {#if c.returns?.length}
+                          <ul>
+                            {#each c.returns as o, i (i)}<li class={{ first: i === 0 }}>{leg(o)} <span class="sub">{legNote(o)}</span></li>{/each}
+                          </ul>
+                        {:else}
+                          <span class="sub">Return times not available, see Google Flights</span>
+                        {/if}
+                      </div>
                     {:else}
                       <span class="no">No flights in your windows</span>
                     {/if}
@@ -238,8 +272,45 @@
     font-size: 12px;
   }
   .check {
-    min-width: 150px;
+    min-width: 300px;
     font-size: 13px;
+  }
+  .legs {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 8px;
+  }
+  .legs ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .legs li {
+    white-space: nowrap;
+  }
+  .legs li.first {
+    font-weight: 700;
+  }
+  .dir {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--red);
+    padding-top: 2px;
+  }
+  .batch {
+    min-height: 40px;
+    padding: 0 14px;
+    border: 3px solid var(--ink);
+    background: var(--red);
+    color: var(--paper);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .batch:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   .check button {
     min-height: 32px;
@@ -252,9 +323,6 @@
   .check button:disabled {
     opacity: 0.5;
     cursor: default;
-  }
-  .ok {
-    font-weight: 700;
   }
   .no {
     display: block;

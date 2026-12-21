@@ -63,7 +63,10 @@
   const windows = $derived(`${hourWindow(filters.leaveFrom, filters.leaveTo)}|${hourWindow(filters.returnFrom, filters.returnTo)}`);
   function checkTimes(iata: string) {
     const [ot, rt] = windows.split('|');
-    live.checkTimes(filters.originCodes, iata, filters.leaveFrom.slice(0, 10), filters.returnFrom.slice(0, 10), ot, rt);
+    return live.checkTimes(filters.originCodes, iata, filters.leaveFrom.slice(0, 10), filters.returnFrom.slice(0, 10), ot, rt);
+  }
+  async function checkMany(iatas: string[]) {
+    for (const iata of iatas) await checkTimes(iata);
   }
 
   // Load weather for the cities that pass every other filter (debounced, only what's missing).
@@ -152,6 +155,8 @@
       bind:hovered
       checkState={(iata) => live.times.get(live.timesKey(windows, iata))}
       onCheck={checkTimes}
+      onCheckMany={checkMany}
+      searchesLeft={Math.min(live.left, live.deviceLeft)}
       canCheck={live.status === 'ready' && live.left > 0 && live.deviceLeft > 0}
     />
   {/if}

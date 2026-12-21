@@ -232,18 +232,56 @@ async function explore(req: Request, env: Env, url: URL): Promise<Response> {
 
 // ---------- exact flight times
 
+export interface FlightOption {
+  depart: string; // "YYYY-MM-DD HH:MM", local time at the departure airport
+  arrive: string; // local time at the arrival airport
+  from: string; // airport codes
+  to: string;
+  stops: number;
+  airline: string;
+  minutes: number;
+  price: number;
+}
+
 export interface FlightCheck {
   ok: boolean;
+  /** Round-trip price of the cheapest option. */
   price?: number;
-  depart?: string;
-  arrive?: string;
-  stops?: number;
-  airline?: string;
-  minutes?: number;
+  /** Cheapest outbound flights inside the leave window (up to 3). */
+  outbound?: FlightOption[];
+  /** Return flights that pair with the cheapest outbound, inside the arrive-home window (up to 3). */
+  returns?: FlightOption[];
   link?: string;
 }
 
-/** Cheapest round trip whose outbound departs, and return arrives, inside the given hour windows. */
+function options(data: Record<string, any>): FlightOption[] {
+  const all = [...((data.best_flights as any[]) || []), ...((data.other_flights as any[]) || [])].filter(
+    (f) => typeof f.price === 'number' && Array.isArray(f.flights) && f.flights.length,
+  );
+  all.sort((a, b) => a.price - b.price);
+  return all.map((f) => {
+    const first = f.flights[0];
+    const last = f.flights[f.flights.length - 1];
+    return {
+      depart: String(first.departure_airport?.time || ''),
+      arrive: String(last.arrival_airport?.time || ''),
+      from: String(first.departure_airport?.id || ''),
+      to: String(last.arrival_airport?.id || ''),
+      stops: f.flights.length - 1,
+      airline: String(first.airline || ''),
+      minutes: Number(f.total_duration) || 0,
+      price: f.price,
+      token: typeof f.departure_token === 'string' ? f.departure_token : undefined,
+    } as FlightOption & { token?: string };
+  });
+}
+
+const strip = ({ token: _t, ...o }: FlightOption & { token?: string }): FlightOption => o;
+
+/**
+ * Cheapest round trip that leaves, and gets home, inside the given hour windows.
+ * Uses two searches: the outbound list, then the returns that pair with the cheapest outbound.
+ */
 async function flights(req: Request, env: Env, url: URL): Promise<Response> {
   if (!(await isUnlocked(req, env))) return json({ error: 'locked', message: 'Enter the passcode to use live prices.' }, 401);
   const p = url.searchParams;
@@ -258,14 +296,14 @@ async function flights(req: Request, env: Env, url: URL): Promise<Response> {
   if (!from.length || !/^[A-Z]{3}$/.test(to) || !isDate(out) || !isDate(back) || back < out || !isHours(ot) || !isHours(rt))
     return json({ error: 'bad-request', message: 'Missing airports, dates or times.' }, 400);
 
-  const key = `flights:${[...from].sort().join(',')}:${to}:${out}:${back}:${ot}:${rt}`;
+  const key = `flights2:${[...from].sort().join(',')}:${to}:${out}:${back}:${ot}:${rt}`;
   const hit = env.CACHE ? await env.CACHE.get(key, 'json') : null;
   if (hit) return json({ cached: true, result: hit });
 
   const headers = new Headers();
   const device = await canSpend(req, env, headers);
   if (typeof device !== 'string') return device;
-  const data = await serpapi(env, device, {
+  const params = {
     engine: 'google_flights',
     type: '1',
     departure_id: from.join(','),
@@ -274,25 +312,23 @@ async function flights(req: Request, env: Env, url: URL): Promise<Response> {
     return_date: back,
     outbound_times: ot,
     return_times: `0,23,${rt}`,
-  });
+  };
+  const data = await serpapi(env, device, params);
   if (!data) return json({ error: 'upstream', message: 'Google Flights didn’t answer. Try again in a bit.' }, 502, headers);
+  const link = typeof data.search_metadata?.google_flights_url === 'string' && data.search_metadata.google_flights_url.startsWith('https://')
+    ? data.search_metadata.google_flights_url
+    : '';
+  const outs = options(data);
 
-  const all = [...((data.best_flights as any[]) || []), ...((data.other_flights as any[]) || [])].filter((f) => typeof f.price === 'number');
-  all.sort((a, b) => a.price - b.price);
-  const best = all[0];
-  const link = typeof data.search_metadata?.google_flights_url === 'string' ? data.search_metadata.google_flights_url : '';
-  const result: FlightCheck = best
-    ? {
-        ok: true,
-        price: best.price,
-        depart: String(best.flights?.[0]?.departure_airport?.time || ''),
-        arrive: String(best.flights?.[best.flights.length - 1]?.arrival_airport?.time || ''),
-        stops: Math.max(0, (best.flights?.length || 1) - 1),
-        airline: String(best.flights?.[0]?.airline || ''),
-        minutes: Number(best.total_duration) || undefined,
-        link: link.startsWith('https://') ? link : '',
-      }
-    : { ok: false, link: link.startsWith('https://') ? link : '' };
+  let result: FlightCheck = { ok: false, link };
+  if (outs.length) {
+    let returns: FlightOption[] = [];
+    if (outs[0] && (outs[0] as { token?: string }).token) {
+      const back2 = await serpapi(env, device, { ...params, departure_token: (outs[0] as { token?: string }).token! });
+      if (back2) returns = options(back2).slice(0, 3).map(strip);
+    }
+    result = { ok: true, price: returns[0]?.price ?? outs[0].price, outbound: outs.slice(0, 3).map(strip), returns, link };
+  }
   if (env.CACHE) await env.CACHE.put(key, JSON.stringify(result), { expirationTtl: FLIGHTS_TTL });
   return json({ cached: false, result }, 200, headers);
 }
