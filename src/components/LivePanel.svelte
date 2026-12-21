@@ -1,10 +1,10 @@
 <script lang="ts">
   import { live } from '../lib/live.svelte';
 
-  let { from, out, back }: { from: string[]; out: string; back: string } = $props();
+  let { from, out, back, direct }: { from: string[]; out: string; back: string; direct: boolean } = $props();
   let passcode = $state('');
 
-  const key = $derived(`${from.join(',')}|${out}|${back}`);
+  const key = $derived(`${from.join(',')}|${out}|${back}|${direct ? 'd' : 'a'}`);
   const current = $derived(live.results && live.searchKey === key);
   const when = $derived(
     live.fetchedAt ? new Date(live.fetchedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '',
@@ -36,7 +36,7 @@
     <p><strong>Live prices: {live.results!.size} places</strong> · from Google Flights{live.cached ? ', saved' : ''} at {when}</p>
     <button type="button" class="link" onclick={() => live.clear()}>Back to estimates</button>
   {:else}
-    <button type="button" class="go" disabled={live.busy || live.left === 0 || live.deviceLeft === 0} onclick={() => live.search(from, out, back, false)}>
+    <button type="button" class="go" disabled={live.busy || live.left === 0 || live.deviceLeft === 0} onclick={() => live.search(from, out, back, direct, false)}>
       {live.busy ? 'Searching…' : 'Get live prices for these dates'}
     </button>
     <p class="hint">Uses 1 of {live.left} searches left this month ({live.deviceLeft} left today on this device). Results are shared with friends for 12 hours.</p>

@@ -96,14 +96,15 @@ class Live {
   }
 
   /** Loads prices. With cacheOnly, only uses saved results and spends nothing. */
-  async search(from: string[], out: string, back: string, cacheOnly: boolean) {
-    const key = `${from.join(',')}|${out}|${back}`;
+  async search(from: string[], out: string, back: string, direct: boolean, cacheOnly: boolean) {
+    const key = `${from.join(',')}|${out}|${back}|${direct ? 'd' : 'a'}`;
     if (this.status !== 'ready') return;
     if (cacheOnly && this.searchKey === key && this.results) return;
     this.busy = true;
     this.message = '';
     try {
       const q = new URLSearchParams({ from: from.join(','), out, back });
+      if (direct) q.set('direct', '1');
       if (cacheOnly) q.set('cacheOnly', '1');
       const r = await api<{ destinations?: LiveDestination[] | null; fetchedAt?: string; cached?: boolean; message?: string; error?: string }>(`api/explore?${q}`);
       if (!r.ok) {
@@ -140,8 +141,8 @@ class Live {
     return `${this.searchKey}|${windows}|${iata}`;
   }
 
-  async checkTimes(from: string[], to: string, out: string, back: string, ot: string, rt: string) {
-    const key = this.timesKey(`${ot}|${rt}`, to);
+  async checkTimes(from: string[], to: string, out: string, back: string, ot: string, rt: string, direct: boolean) {
+    const key = this.timesKey(`${ot}|${rt}|${direct ? 'd' : 'a'}`, to);
     const set = (v: FlightCheck | 'busy' | { error: string }) => {
       const next = new Map(this.times);
       next.set(key, v);
@@ -150,6 +151,7 @@ class Live {
     set('busy');
     try {
       const q = new URLSearchParams({ from: from.join(','), to, out, back, ot, rt });
+      if (direct) q.set('direct', '1');
       const r = await api<{ result?: FlightCheck; message?: string; error?: string }>(`api/flights?${q}`);
       if (!r.ok || !r.body.result) {
         if (r.body.error === 'locked') this.status = 'locked';

@@ -25,10 +25,11 @@
     const from = filters.originCodes;
     const out = filters.leaveFrom.slice(0, 10);
     const back = filters.returnTo.slice(0, 10);
-    if (live.status === 'ready' && out && back) untrack(() => live.search(from, out, back, true));
+    const direct = filters.direct;
+    if (live.status === 'ready' && out && back) untrack(() => live.search(from, out, back, direct, true));
   });
   const liveNow = $derived(
-    live.results && live.searchKey === `${filters.originCodes.join(',')}|${filters.leaveFrom.slice(0, 10)}|${filters.returnTo.slice(0, 10)}`
+    live.results && live.searchKey === `${filters.originCodes.join(',')}|${filters.leaveFrom.slice(0, 10)}|${filters.returnTo.slice(0, 10)}|${filters.direct ? 'd' : 'a'}`
       ? live.results
       : null,
   );
@@ -45,6 +46,7 @@
           countries: filters.countries,
           live: liveNow,
           maxPrice: filters.maxPrice,
+          direct: filters.direct,
           maxTrain: filters.maxTrain,
           weather: weather.byCity,
           minTemp: filters.minTemp,
@@ -52,18 +54,25 @@
           costRel: cost.relative,
           maxCost: filters.maxCost,
           timeCheck: (iata) => {
-            const c = live.times.get(live.timesKey(windows, iata));
+            const c = live.times.get(live.timesKey(`${windows}|${filters.direct ? 'd' : 'a'}`, iata));
             return c && c !== 'busy' && !('error' in c) ? c : undefined;
           },
         })
       : null,
   );
 
+  // "leave Fri 25 Dec 17:00 to Sat 26 Dec 10:00, home Sun 27 Dec 15:00 to Mon 28 Dec 09:00"
+  const when = (iso: string) =>
+    iso ? `${new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} ${iso.slice(11, 16)}` : '';
+  const tripLabel = $derived(
+    `from ${filters.origins.map((o) => (o === 'LON' ? 'London' : o)).join('/')}, leave ${when(filters.leaveFrom)} to ${when(filters.leaveTo)}, home ${when(filters.returnFrom)} to ${when(filters.returnTo)}`,
+  );
+
   // Hour windows for exact-time checks, from the leave and return date-times.
   const windows = $derived(`${hourWindow(filters.leaveFrom, filters.leaveTo)}|${hourWindow(filters.returnFrom, filters.returnTo)}`);
   function checkTimes(iata: string) {
     const [ot, rt] = windows.split('|');
-    return live.checkTimes(filters.originCodes, iata, filters.leaveFrom.slice(0, 10), filters.returnFrom.slice(0, 10), ot, rt);
+    return live.checkTimes(filters.originCodes, iata, filters.leaveFrom.slice(0, 10), filters.returnFrom.slice(0, 10), ot, rt, filters.direct);
   }
   async function checkMany(iatas: string[]) {
     for (const iata of iatas) await checkTimes(iata);
@@ -153,11 +162,12 @@
       pairs={result.pairs}
       live={!!liveNow}
       bind:hovered
-      checkState={(iata) => live.times.get(live.timesKey(windows, iata))}
+      checkState={(iata) => live.times.get(live.timesKey(`${windows}|${filters.direct ? 'd' : 'a'}`, iata))}
       onCheck={checkTimes}
       onCheckMany={checkMany}
       searchesLeft={Math.min(live.left, live.deviceLeft)}
       canCheck={live.status === 'ready' && live.left > 0 && live.deviceLeft > 0}
+      {tripLabel}
     />
   {/if}
 

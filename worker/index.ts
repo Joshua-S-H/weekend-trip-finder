@@ -190,11 +190,12 @@ async function explore(req: Request, env: Env, url: URL): Promise<Response> {
   const out = url.searchParams.get('out') || '';
   const back = url.searchParams.get('back') || '';
   const cacheOnly = url.searchParams.get('cacheOnly') === '1';
+  const direct = url.searchParams.get('direct') === '1';
   const isDate = (d: string) => /^\d{4}-\d\d-\d\d$/.test(d);
   if (!from.length || !isDate(out) || !isDate(back) || back < out) return json({ error: 'bad-request', message: 'Pick an airport and valid dates.' }, 400);
   if (out < day()) return json({ error: 'bad-request', message: 'The leave date is in the past.' }, 400);
 
-  const key = `explore:${[...from].sort().join(',')}:${out}:${back}`;
+  const key = `explore:${[...from].sort().join(',')}:${out}:${back}${direct ? ':direct' : ''}`;
   const hit = env.CACHE ? await env.CACHE.get(key, 'json') : null;
   if (hit) return json({ cached: true, ...(hit as object) });
   if (cacheOnly) return json({ cached: false, destinations: null });
@@ -208,6 +209,7 @@ async function explore(req: Request, env: Env, url: URL): Promise<Response> {
     outbound_date: out,
     return_date: back,
     travel_mode: '1',
+    ...(direct ? { stops: '1' } : {}), // 1 = nonstop only
   });
   if (!data) return json({ error: 'upstream', message: 'Google Flights didn’t answer. Try again in a bit.' }, 502, headers);
 
@@ -306,12 +308,13 @@ async function flights(req: Request, env: Env, url: URL): Promise<Response> {
   const back = p.get('back') || '';
   const ot = p.get('ot') || ''; // "dep_from,dep_to"
   const rt = p.get('rt') || ''; // "arr_from,arr_to"
+  const direct = p.get('direct') === '1';
   const isDate = (d: string) => /^\d{4}-\d\d-\d\d$/.test(d);
   const isHours = (h: string) => /^\d{1,2},\d{1,2}$/.test(h) && h.split(',').every((n) => +n >= 0 && +n <= 23);
   if (!from.length || !/^[A-Z]{3}$/.test(to) || !isDate(out) || !isDate(back) || back < out || !isHours(ot) || !isHours(rt))
     return json({ error: 'bad-request', message: 'Missing airports, dates or times.' }, 400);
 
-  const key = `flights2:${[...from].sort().join(',')}:${to}:${out}:${back}:${ot}:${rt}`;
+  const key = `flights2:${[...from].sort().join(',')}:${to}:${out}:${back}:${ot}:${rt}${direct ? ':direct' : ''}`;
   const hit = env.CACHE ? await env.CACHE.get(key, 'json') : null;
   if (hit) return json({ cached: true, result: hit });
 
@@ -327,6 +330,7 @@ async function flights(req: Request, env: Env, url: URL): Promise<Response> {
     return_date: back,
     outbound_times: ot,
     return_times: `0,23,${rt}`,
+    ...(direct ? { stops: '1' } : {}), // 1 = nonstop only
   };
   const data = await serpapi(env, device, params);
   if (!data) return json({ error: 'upstream', message: 'Google Flights didn’t answer. Try again in a bit.' }, 502, headers);

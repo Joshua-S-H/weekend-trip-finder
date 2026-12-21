@@ -38,6 +38,8 @@ class Filters {
   returnTo = $state('');
   maxFlightH = $state(3);
   maxPrice = $state(150);
+  /** Only direct flights (applies to live prices and time checks). */
+  direct = $state(true);
   popMin = $state(100_000);
   popMax = $state(POP_MAX);
   maxTaxi = $state(45);
@@ -89,6 +91,7 @@ class Filters {
     const view = q.get('view');
     if (view === 'airports' || view === 'cities' || view === 'pairs') this.view = view;
     this.world = q.get('world') === '1';
+    this.direct = q.get('direct') !== '0';
   }
 
   toQuery(): string {
@@ -111,6 +114,7 @@ class Filters {
     if (this.countries.length) q.set('countries', this.countries.join(','));
     q.set('view', this.view);
     if (this.world) q.set('world', '1');
+    if (!this.direct) q.set('direct', '0');
     return q.toString();
   }
 }

@@ -61,7 +61,7 @@
     </div>
   </fieldset>
 
-  <LivePanel from={filters.originCodes} out={filters.leaveFrom.slice(0, 10)} back={filters.returnTo.slice(0, 10)} />
+  <LivePanel from={filters.originCodes} out={filters.leaveFrom.slice(0, 10)} back={filters.returnTo.slice(0, 10)} direct={filters.direct} />
 
   <Slider
     label="Max flight time"
@@ -71,6 +71,8 @@
     step={0.25}
     bind:value={filters.maxFlightH}
   />
+
+  <label class="tick"><input type="checkbox" bind:checked={filters.direct} /> Direct flights only</label>
 
   {#if live.results}
     <Slider label="Max return price" display="£{filters.maxPrice}" min={20} max={1000} step={10} bind:value={filters.maxPrice} />
@@ -82,6 +84,19 @@
 </Card>
 
 <style>
+  .tick {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .tick input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--ink);
+  }
   fieldset {
     border: 0;
     margin: 0;

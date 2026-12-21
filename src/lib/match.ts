@@ -17,6 +17,8 @@ export interface MatchInput {
   /** Live prices by destination airport code. When set, only priced airports count. */
   live: Map<string, LiveDestination> | null;
   maxPrice: number;
+  /** Drop live destinations whose cheapest flight has stops. */
+  direct: boolean;
   /** Max train minutes; TRAIN_ANY switches the filter off. */
   maxTrain: number;
   weather: Map<number, Weather>;
@@ -77,7 +79,7 @@ export function match(data: TripData, f: MatchInput): MatchResult {
     if (best < MIN_FLIGHT_KM) continue;
     if (f.live) {
       const l = f.live.get(a.iata);
-      if (!l) continue;
+      if (!l || (f.direct && l.stops > 0)) continue;
       flightH[a.i] = l.minutes ? l.minutes / 60 : estFlightHours(best);
       const check = f.timeCheck(a.iata);
       if (flightH[a.i] <= f.maxFlightH && l.price <= f.maxPrice && check?.ok !== false) flightOk[a.i] = 1;

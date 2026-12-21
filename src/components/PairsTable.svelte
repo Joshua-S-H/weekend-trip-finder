@@ -16,8 +16,10 @@
     onCheckMany?: (iatas: string[]) => void;
     canCheck?: boolean;
     searchesLeft?: number;
+    /** Leave and return windows, for the shared message. */
+    tripLabel?: string;
   }
-  let { pairs, live = false, hovered = $bindable(), checkState, onCheck, onCheckMany, canCheck = false, searchesLeft = 0 }: Props = $props();
+  let { pairs, live = false, hovered = $bindable(), checkState, onCheck, onCheckMany, canCheck = false, searchesLeft = 0, tripLabel = '' }: Props = $props();
 
   type Col = 'city' | 'country' | 'pop' | 'airport' | 'flight' | 'taxi' | 'train' | 'price' | 'weather' | 'cost';
   let sort = $state<{ col: Col; dir: 1 | -1 }>({ col: 'flight', dir: 1 });
@@ -91,6 +93,65 @@
     }
     return [...seen];
   });
+  // ---- picking rows to send to friends
+  let picked = $state(new Set<string>());
+  const pick = (key: string) => {
+    const next = new Set(picked);
+    if (!next.delete(key)) next.add(key);
+    picked = next;
+  };
+  const pickedRows = $derived(sorted.filter((p) => picked.has(p.key)));
+  const canShare = typeof navigator !== 'undefined' && 'share' in navigator;
+  let sent = $state('');
+
+  function message(): string {
+    const lines: string[] = [];
+    lines.push(`Trip ideas${tripLabel ? ` (${tripLabel})` : ''}`);
+    for (const p of pickedRows) {
+      const c = checkState?.(p.airport.iata);
+      const ok = isCheck(c) && c.ok ? c : null;
+      const price = ok?.price ?? p.live?.price;
+      lines.push('');
+      lines.push(`*${p.city.name}, ${countryName(p.city.cc)}* · fly to ${p.airport.iata}${price ? ` · £${price} return` : ''}`);
+      const bits = [
+        `${p.live ? '' : '≈ '}${formatHours(p.flightH)} flight`,
+        `taxi ${p.taxiReal ? '' : '≈ '}${p.taxiMin} min`,
+        ...(p.trainMin !== null ? [`train ${p.trainMin} min`] : []),
+        ...(p.weather ? [`${p.weather.high}°, ${p.weather.rain} mm rain`] : []),
+        ...(p.cost ? [`cost ${COST_LABEL[p.cost]}`] : []),
+      ];
+      lines.push(bits.join(' · '));
+      if (ok) {
+        const o = ok.outbound?.[0];
+        const b = ok.returns?.[0];
+        if (o) lines.push(`Out: ${leg(o)}, ${legNote(o)}`);
+        if (b) lines.push(`Back: ${leg(b)}, ${legNote(b)}`);
+        const more = (ok.outbound?.length ?? 0) - 1;
+        if (more > 0) lines.push(`(${more} other flight${more > 1 ? 's' : ''} out on the site)`);
+      }
+      const link = ok?.outbound?.[0]?.link || ok?.link || p.live?.link;
+      if (link) lines.push(`Book: ${link}`);
+    }
+    lines.push('');
+    lines.push(`All the options: ${location.href}`);
+    return lines.join('\n');
+  }
+  async function copyMessage() {
+    try {
+      await navigator.clipboard.writeText(message());
+      sent = 'Copied. Paste it into WhatsApp or an email.';
+    } catch {
+      sent = 'Couldn’t copy on this browser.';
+    }
+  }
+  async function shareMessage() {
+    try {
+      await navigator.share({ title: 'Trip ideas', text: message() });
+    } catch {
+      /* closed the share sheet */
+    }
+  }
+
   const isCheck = (c: CheckState): c is FlightCheck => !!c && c !== 'busy' && !('error' in c);
 </script>
 
@@ -107,6 +168,19 @@
       </button>
     {/if}
   </div>
+  {#if pairs.length > 0}
+    <div class={["sendbar", { on: picked.size > 0 }]}>
+      {#if picked.size === 0}
+        <span>Tick rows to send them to friends as a message.</span>
+      {:else}
+        <strong>{picked.size} picked</strong>
+        <button type="button" class="send" onclick={copyMessage}>Copy as message</button>
+        {#if canShare}<button type="button" class="send" onclick={shareMessage}>Share…</button>{/if}
+        <button type="button" class="clear" onclick={() => { picked = new Set(); sent = ''; }}>Clear</button>
+        {#if sent}<span role="status">{sent}</span>{/if}
+      {/if}
+    </div>
+  {/if}
   {#if pairs.length === 0}
     <p class="empty">Nothing fits yet. Try a longer flight time, a bigger taxi time or a wider city size.</p>
   {:else}
@@ -114,6 +188,7 @@
       <table>
         <thead>
           <tr>
+            <th scope="col" class="pick"><span class="sr">Send</span></th>
             {#each cols as [col, label, num] (col)}
               <th scope="col" aria-sort={aria(col)} class={{ num }}>
                 <button type="button" onclick={() => by(col)}>
@@ -133,6 +208,9 @@
               onfocusin={() => (hovered = p.key)}
               onfocusout={() => (hovered = null)}
             >
+              <td class="pick">
+                <input type="checkbox" checked={picked.has(p.key)} onchange={() => pick(p.key)} aria-label="Send {p.city.name} via {p.airport.iata}" />
+              </td>
               <td><span class="iata">{p.airport.iata}</span> <span class="aname">{p.airport.name}</span></td>
               <th scope="row">{p.city.name}</th>
               <td>{countryName(p.city.cc)}</td>
@@ -203,7 +281,7 @@
     {/if}
   </div>
   {#if Math.max(c.outbound?.length ?? 0, c.returns?.length ?? 0) > SHOW}
-    <button type="button" class="more" onclick={() => toggle(iata)}>
+    <button type="button" class="all" onclick={() => toggle(iata)}>
       {expanded.has(iata) ? 'Show fewer' : `Show all (${c.outbound?.length ?? 0} out, ${c.returns?.length ?? 0} back)`}
     </button>
   {/if}
@@ -322,7 +400,8 @@
   .legs a:hover {
     color: var(--red);
   }
-  .more {
+  .check .all {
+    min-height: 0;
     margin-top: 4px;
     padding: 0;
     border: 0;
@@ -344,6 +423,55 @@
     letter-spacing: 1px;
     color: var(--red);
     padding-top: 2px;
+  }
+  .sendbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin: 0 0 8px;
+    padding: 8px 12px;
+    border: 3px dashed var(--ink);
+    font-size: 14px;
+    color: var(--ink-soft);
+  }
+  .sendbar.on {
+    border-style: solid;
+    background: var(--ochre);
+    color: var(--ink);
+  }
+  .send,
+  .clear {
+    min-height: 36px;
+    padding: 0 12px;
+    border: 3px solid var(--ink);
+    background: var(--ink);
+    color: var(--paper);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .clear {
+    background: transparent;
+    color: var(--ink);
+  }
+  th.pick,
+  td.pick {
+    width: 36px;
+    padding-right: 0;
+    text-align: center;
+  }
+  td.pick input {
+    width: 20px;
+    height: 20px;
+    accent-color: var(--red);
+    cursor: pointer;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
   }
   .batch {
     min-height: 40px;
