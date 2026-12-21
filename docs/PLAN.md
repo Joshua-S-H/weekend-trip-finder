@@ -91,9 +91,9 @@ Amadeus closed its free Self-Service API in July 2026, and cached sources (like 
 
 **Hard limits** (enforced in the serverless function, stored in Workers KV)
 - A monthly counter. The site shows "x of 250 searches left this month".
-- Per person: 10 searches a day (people are known from the Cloudflare Access login).
+- Per device: 15 searches a day (device remembered by a cookie).
 - Below 25 left: only cached results, no new searches until the month resets.
-- Only logged-in friends can reach the site at all (Cloudflare Access).
+- Live searches need the shared passcode.
 
 **Rough monthly budget**
 
@@ -112,15 +112,15 @@ If that's regularly too tight, SerpApi Starter is $25/month for 1,000.
 - **Map:** SVG drawn with d3-geo from Natural Earth shapes (as in the style templates), so the look is fully ours and glow/fade animations are easy.
 - **Worldwide, automatic:** the map's view follows the max flight time slider. Up to about 4 hours it shows Europe and North Africa; past that it eases out to a world view. A "whole world" switch overrides it. Far out, matching airports group into numbered bubbles.
 - **Loading data by region:** airports and map shapes for the whole world are small (well under 1 MB), so they load up front. City data is split into region files (Europe, Americas, Asia, Africa, Oceania) and a region loads only when the view or flight time reaches it. Worldwide coverage costs no extra searches, because one Explore search already returns destinations everywhere.
-- **One small serverless function** (Cloudflare Pages Functions) holds the SerpApi key, calls SerpApi and caches results in Workers KV. The key never reaches the browser.
+- **One small Cloudflare Worker** (worker/index.ts, same Worker that serves the site) holds the SerpApi key, calls SerpApi and caches results in Workers KV. The key never reaches the browser.
 - **Static data** (airports, cities, taxi/train times, cost levels) built by scripts in `scripts/` into `public/data/*.json`; rebuilt rarely. Taxi and train times are worked out for each airport and its nearby cities: Europe first, then the rest of the world, spread over a few runs to stay inside the free route-planner limits.
 - **Filtering** happens in the browser, so sliders are instant.
 - **Filters in the URL** (query string), which gives shareable links for free.
 
 ## 8. Hosting (free)
 
-- **Cloudflare Pages:** free, works with a private repo, preview link per branch.
-- **Cloudflare Access** (free for up to 50 users) puts a simple email login in front of the site, so only Joshua and friends can use it and strangers can't burn the search quota.
+- **Cloudflare Workers** (static assets + API in one Worker), deployed by Workers Builds on every push to main.
+- **Shared passcode** (Joshua found email login too much): the site is open, but live searches need one passcode word, typed once per device and remembered for a year. Stored as the `SITE_PASSCODE` Worker secret.
 - Workers KV free tier covers the caching.
 
 ## 9. Look and feel

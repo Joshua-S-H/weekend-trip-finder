@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { loadData, type TripData } from './lib/data';
   import { filters, type View } from './lib/filters.svelte';
   import { match } from './lib/match';
+  import { live } from './lib/live.svelte';
   import MapView from './components/MapView.svelte';
   import FlightsCard from './components/FlightsCard.svelte';
   import CitiesCard from './components/CitiesCard.svelte';
@@ -14,6 +16,20 @@
   let copied = $state(false);
 
   loadData().then((d) => (data = d)).catch((e) => (error = String(e.message ?? e)));
+  live.refreshStatus();
+
+  // When the airports or dates change, pick up saved live results for free (never spends a search).
+  $effect(() => {
+    const from = filters.originCodes;
+    const out = filters.leaveFrom.slice(0, 10);
+    const back = filters.returnTo.slice(0, 10);
+    if (live.status === 'ready' && out && back) untrack(() => live.search(from, out, back, true));
+  });
+  const liveNow = $derived(
+    live.results && live.searchKey === `${filters.originCodes.join(',')}|${filters.leaveFrom.slice(0, 10)}|${filters.returnTo.slice(0, 10)}`
+      ? live.results
+      : null,
+  );
 
   const result = $derived(
     data
@@ -25,6 +41,8 @@
           maxTaxi: filters.maxTaxi,
           countryMode: filters.countryMode,
           countries: filters.countries,
+          live: liveNow,
+          maxPrice: filters.maxPrice,
         })
       : null,
   );
@@ -98,12 +116,12 @@
       </div>
     </main>
 
-    <PairsTable pairs={result.pairs} bind:hovered />
+    <PairsTable pairs={result.pairs} live={!!liveNow} bind:hovered />
   {/if}
 
   <footer>
     <p>
-      First version: flight and taxi times are estimates from distance. Live prices, exact flight times, train times, weather and cost level come next.
+      Without live prices, flight times are estimates from distance. Taxi times are always estimates for now. Exact flight times, train times, weather and cost level come next.
       Airports from <a href="https://ourairports.com/data/">OurAirports</a>; cities and map from <a href="https://www.naturalearthdata.com/">Natural Earth</a>.
     </p>
   </footer>

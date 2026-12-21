@@ -4,6 +4,8 @@
   import type { Airport } from '../lib/data';
   import { filters, LONDON, LONDON_ANY, FLIGHT_MIN_H, FLIGHT_MAX_H } from '../lib/filters.svelte';
   import { formatHours } from '../lib/geo';
+  import { live } from '../lib/live.svelte';
+  import LivePanel from './LivePanel.svelte';
 
   let { ukAirports }: { ukAirports: Airport[] } = $props();
 
@@ -59,18 +61,24 @@
     </div>
   </fieldset>
 
+  <LivePanel from={filters.originCodes} out={filters.leaveFrom.slice(0, 10)} back={filters.returnTo.slice(0, 10)} />
+
   <Slider
     label="Max flight time"
-    display="≈ {formatHours(filters.maxFlightH)}"
+    display="{live.results ? '' : '≈ '}{formatHours(filters.maxFlightH)}"
     min={FLIGHT_MIN_H}
     max={FLIGHT_MAX_H}
     step={0.25}
     bind:value={filters.maxFlightH}
   />
 
-  <Slider label="Max return price" display="—" min={0} max={500} value={150} disabled note="Live Google Flights prices arrive in the next version. The dates above will drive them." />
-
-  <p class="small">Flight times are estimates from distance for now.</p>
+  {#if live.results}
+    <Slider label="Max return price" display="£{filters.maxPrice}" min={20} max={1000} step={10} bind:value={filters.maxPrice} />
+    <p class="small">Prices are per person, return, from Google Flights. Leave and return times aren’t checked yet.</p>
+  {:else}
+    <Slider label="Max return price" display="—" min={20} max={1000} value={filters.maxPrice} disabled note="Get live prices above to use this." />
+    <p class="small">Flight times are estimates from distance until live prices are loaded.</p>
+  {/if}
 </Card>
 
 <style>

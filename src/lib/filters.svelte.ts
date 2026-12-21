@@ -37,6 +37,7 @@ class Filters {
   returnFrom = $state('');
   returnTo = $state('');
   maxFlightH = $state(3);
+  maxPrice = $state(150);
   popMin = $state(100_000);
   popMax = $state(POP_MAX);
   maxTaxi = $state(45);
@@ -69,6 +70,7 @@ class Filters {
       if (v && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(v)) this[k] = v;
     }
     this.maxFlightH = num('flight', FLIGHT_MIN_H, FLIGHT_MAX_H) ?? this.maxFlightH;
+    this.maxPrice = num('price', 20, 2000) ?? this.maxPrice;
     this.popMin = num('popMin', POP_MIN, POP_MAX) ?? this.popMin;
     this.popMax = num('popMax', POP_MIN, POP_MAX) ?? this.popMax;
     this.maxTaxi = num('taxi', 5, 180) ?? this.maxTaxi;
@@ -88,6 +90,7 @@ class Filters {
     q.set('returnFrom', this.returnFrom);
     q.set('returnTo', this.returnTo);
     q.set('flight', String(this.maxFlightH));
+    q.set('price', String(this.maxPrice));
     q.set('popMin', String(this.popMin));
     q.set('popMax', String(this.popMax));
     q.set('taxi', String(this.maxTaxi));

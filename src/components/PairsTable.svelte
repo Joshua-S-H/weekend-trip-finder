@@ -3,9 +3,9 @@
   import { countryName } from '../lib/data';
   import { formatHours, formatPop } from '../lib/geo';
 
-  let { pairs, hovered = $bindable() }: { pairs: PairResult[]; hovered: string | null } = $props();
+  let { pairs, live = false, hovered = $bindable() }: { pairs: PairResult[]; live?: boolean; hovered: string | null } = $props();
 
-  type Col = 'city' | 'country' | 'pop' | 'airport' | 'flight' | 'taxi';
+  type Col = 'city' | 'country' | 'pop' | 'airport' | 'flight' | 'taxi' | 'price';
   let sort = $state<{ col: Col; dir: 1 | -1 }>({ col: 'flight', dir: 1 });
   let limit = $state(50);
 
@@ -16,6 +16,7 @@
     airport: (p) => p.airport.iata,
     flight: (p) => p.flightH,
     taxi: (p) => p.taxiMin,
+    price: (p) => p.live?.price ?? Infinity,
   };
   const sorted = $derived.by(() => {
     const f = value[sort.col];
@@ -30,14 +31,18 @@
     sort = sort.col === col ? { col, dir: sort.dir === 1 ? -1 : 1 } : { col, dir: col === 'pop' ? -1 : 1 };
   }
   const aria = (col: Col) => (sort.col === col ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none');
-  const cols: [Col, string, boolean][] = [
+  const cols = $derived<[Col, string, boolean][]>([
     ['airport', 'Airport', false],
     ['city', 'City', false],
     ['country', 'Country', false],
     ['pop', 'Population', true],
-    ['flight', 'Flight ≈', true],
+    ...(live ? [['price', 'Return', true] as [Col, string, boolean]] : []),
+    ['flight', live ? 'Flight' : 'Flight ≈', true],
     ['taxi', 'Taxi ≈', true],
-  ];
+  ]);
+  $effect(() => {
+    if (live) sort = { col: 'price', dir: 1 };
+  });
 </script>
 
 <section class="results" aria-labelledby="results-title">
@@ -74,6 +79,11 @@
               <th scope="row">{p.city.name}</th>
               <td>{countryName(p.city.cc)}</td>
               <td class="num">{formatPop(p.city.pop)}</td>
+              {#if live}
+                <td class="num">
+                  {#if p.live}{#if p.live.link}<a href={p.live.link} target="_blank" rel="noopener">£{p.live.price}</a>{:else}£{p.live.price}{/if}{#if p.live.stops} <span class="stops">{p.live.stops} stop{p.live.stops > 1 ? 's' : ''}</span>{/if}{/if}
+                </td>
+              {/if}
               <td class="num">{formatHours(p.flightH)}</td>
               <td class="num">{p.taxiMin} min</td>
             </tr>
@@ -160,6 +170,10 @@
     font-family: var(--display);
     color: var(--red);
     font-size: 16px;
+  }
+  .stops {
+    font-size: 12px;
+    color: var(--ink-soft);
   }
   .aname {
     color: var(--ink-soft);

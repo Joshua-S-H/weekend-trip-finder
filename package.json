@@ -11,6 +11,7 @@
     "data": "node scripts/build-data.mjs"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tsconfig/svelte": "^5.0.9",
     "@types/d3-geo": "^3.1.1",

@@ -1,6 +1,7 @@
 // Works out which airports, cities and pairs pass the filters.
 import type { Airport, City, Pair, TripData } from './data';
 import { distanceKm, estFlightHours, estTaxiMinutes } from './geo';
+import type { LiveDestination } from './live.svelte';
 
 export interface MatchInput {
   originCodes: string[];
@@ -10,6 +11,9 @@ export interface MatchInput {
   maxTaxi: number;
   countryMode: 'block' | 'only';
   countries: string[];
+  /** Live prices by destination airport code. When set, only priced airports count. */
+  live: Map<string, LiveDestination> | null;
+  maxPrice: number;
 }
 
 export interface PairResult {
@@ -19,6 +23,7 @@ export interface PairResult {
   flightH: number;
   taxiMin: number;
   km: number;
+  live: LiveDestination | null;
 }
 
 export interface MatchResult {
@@ -46,8 +51,15 @@ export function match(data: TripData, f: MatchInput): MatchResult {
     let best = Infinity;
     for (const o of origins) best = Math.min(best, distanceKm(o.lat, o.lon, a.lat, a.lon));
     if (best < MIN_FLIGHT_KM) continue;
-    flightH[a.i] = estFlightHours(best);
-    if (flightH[a.i] <= f.maxFlightH) flightOk[a.i] = 1;
+    if (f.live) {
+      const l = f.live.get(a.iata);
+      if (!l) continue;
+      flightH[a.i] = l.minutes ? l.minutes / 60 : estFlightHours(best);
+      if (flightH[a.i] <= f.maxFlightH && l.price <= f.maxPrice) flightOk[a.i] = 1;
+    } else {
+      flightH[a.i] = estFlightHours(best);
+      if (flightH[a.i] <= f.maxFlightH) flightOk[a.i] = 1;
+    }
   }
 
   const countrySet = new Set(f.countries);
@@ -66,7 +78,8 @@ export function match(data: TripData, f: MatchInput): MatchResult {
     if (taxiMin > f.maxTaxi) continue;
     airportOk[p.airport] = 1;
     cityOk[p.city] = 1;
-    out.push({ key: `${p.airport}-${p.city}`, airport: airports[p.airport], city, flightH: flightH[p.airport], taxiMin, km: p.km });
+    const airport = airports[p.airport];
+    out.push({ key: `${p.airport}-${p.city}`, airport, city, flightH: flightH[p.airport], taxiMin, km: p.km, live: f.live?.get(airport.iata) ?? null });
   }
 
   let airportCount = 0;
