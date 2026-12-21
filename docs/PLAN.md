@@ -19,7 +19,10 @@ Success looks like: from opening the page to a shortlist of 3 to 5 places in und
 - **Shareable links** that carry the filters.
 - **Weather is a should-have**, as a city filter.
 - Cities also need a **price filter** and a **country block list / allow list**.
-- Look: still choosing. Four style templates to pick from: https://claude.ai/artifact/5NScTdDiXwmBbjxpFH72ud
+- Look: **retro travel poster** direction chosen; picking between poster variations on https://claude.ai/artifact/5NScTdDiXwmBbjxpFH72ud (page "Round 2").
+- Flight filters and city filters are **clearly split** (separate Flights and Cities cards).
+- Pairs also shown in a **results table under the map** (one row per airport + city, sortable, hover lights the map, copy link, CSV).
+- When zoomed far out, matching airports **group into numbered bubbles**; labels hide until zoomed in.
 
 ## 3. Core user flow
 
@@ -28,8 +31,9 @@ Success looks like: from opening the page to a shortlist of 3 to 5 places in und
 3. **Filter flights:** max return price, max flight time.
 4. **Filter cities:** population range, max taxi time and/or max train time from the airport, cost level, weather (min temperature, rain), country allow list or block list.
 5. **Choose what the map shows:** valid airports, valid cities, or valid airport-to-city pairs.
-6. **Click anything** for a card: cheapest flight and times, taxi and train time, weather, cost level, link to book.
-7. **Share:** the URL always holds the current filters, plus a copy-link button.
+6. **Results table** under the map lists every valid airport-city pair.
+7. **Click anything** for a card: cheapest flight and times, taxi and train time, weather, cost level, link to book.
+8. **Share:** the URL always holds the current filters, plus a copy-link button.
 
 On phones the map fills the screen and filters live in a bottom drawer that opens and closes.
 
@@ -85,7 +89,7 @@ Amadeus closed its free Self-Service API in July 2026, and cached sources (like 
 
 ## 9. Look and feel
 
-Four templates on the style canvas: travel poster, board game, sketchbook, night flight. Pick one (or mix bits) before milestone 2. Whatever the pick: limited palette, characterful display font, custom sliders, no purple gradients, glassy cards or emoji.
+Retro travel poster family. Variations on the canvas: Riviera fifties, art deco rail, screenprint, jet age (plus the original poster A). Pick one before milestone 2. Whatever the pick: limited palette, characterful display font, custom sliders, no purple gradients, glassy cards or emoji.
 
 ## 10. Milestones
 
@@ -99,6 +103,6 @@ Four templates on the style canvas: travel poster, board game, sketchbook, night
 
 ## 11. Still open
 
-- Which style (or mix)?
+- Which poster variation (or mix)?
 - OK to sign up for SerpApi (free plan) and Cloudflare (free) when we reach milestones 1 and 4?
 - Long weekends (Thu to Mon) as well as Fri to Sun?
