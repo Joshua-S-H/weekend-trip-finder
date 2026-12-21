@@ -24,7 +24,8 @@
     "svelte-check": "^4.8.1",
     "typescript": "~6.0.3",
     "vite": "^8.4.5",
-    "world-atlas": "^2.0.2"
+    "world-atlas": "^2.0.2",
+    "wrangler": "^4.176.1"
   },
   "dependencies": {
     "d3-geo": "^3.1.2",

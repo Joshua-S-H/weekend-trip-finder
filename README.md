@@ -2,7 +2,7 @@
 
 Pick a trip away without the overwhelm. Choose where you fly from, set your leave and return windows, slide the flight and city filters, and a screenprint-style world map lights up the airports and cities that fit. A table under the map lists every airport and city pair.
 
-Plan: [docs/PLAN.md](docs/PLAN.md)
+Plan: [docs/PLAN.md](docs/PLAN.md) · Going live: [docs/SETUP.md](docs/SETUP.md)
 
 ## What works in this first version
 
