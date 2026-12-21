@@ -1,0 +1,74 @@
+/* Screenprint poster palette: four flat inks plus a halftone sea. */
+:root {
+  --paper: #efe4cc;
+  --paper-2: #f7f0df;
+  --ink: #2e3b30;
+  --ink-soft: #4f5a50;
+  --ochre: #e3b448;
+  --red: #b83a2b;
+  --sea: #6e9fb3;
+  --sea-dot: #4e7f94;
+  --line: #d9caa8;
+  --display: 'Alfa Slab One', 'Rockwell', serif;
+  --body: 'Archivo', system-ui, sans-serif;
+
+  color: var(--ink);
+  background: var(--paper);
+  font-family: var(--body);
+  font-size: 15px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  font-weight: 400;
+  margin: 0;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--red);
+}
+
+:focus-visible {
+  outline: 3px solid var(--red);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

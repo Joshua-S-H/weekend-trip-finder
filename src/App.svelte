@@ -1,0 +1,257 @@
+<script lang="ts">
+  import { loadData, type TripData } from './lib/data';
+  import { filters, type View } from './lib/filters.svelte';
+  import { match } from './lib/match';
+  import MapView from './components/MapView.svelte';
+  import FlightsCard from './components/FlightsCard.svelte';
+  import CitiesCard from './components/CitiesCard.svelte';
+  import PairsTable from './components/PairsTable.svelte';
+
+  let data = $state<TripData | null>(null);
+  let error = $state('');
+  let hovered = $state<string | null>(null);
+  let drawer = $state<'flights' | 'cities' | null>(null);
+  let copied = $state(false);
+
+  loadData().then((d) => (data = d)).catch((e) => (error = String(e.message ?? e)));
+
+  const result = $derived(
+    data
+      ? match(data, {
+          originCodes: filters.originCodes,
+          maxFlightH: filters.maxFlightH,
+          popMin: filters.popMin,
+          popMax: filters.popMax,
+          maxTaxi: filters.maxTaxi,
+          countryMode: filters.countryMode,
+          countries: filters.countries,
+        })
+      : null,
+  );
+
+  const ukAirports = $derived(data ? data.airports.filter((a) => a.cc === 'GB').sort((a, b) => (a.town || a.name).localeCompare(b.town || b.name)) : []);
+  const countryCodes = $derived(data ? [...new Set(data.cities.map((c) => c.cc))] : []);
+
+  // Keep the address bar in step with the filters so it can be shared.
+  $effect(() => {
+    const q = filters.toQuery();
+    try {
+      history.replaceState(null, '', `${location.pathname}?${q}`);
+    } catch {
+      // Some embedded previews don't allow changing the address; sharing still works where it's hosted.
+    }
+  });
+
+  async function share() {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      copied = true;
+    } catch {
+      return;
+    }
+    setTimeout(() => (copied = false), 2000);
+  }
+
+  const views: [View, string][] = [
+    ['airports', 'Airports'],
+    ['cities', 'Cities'],
+    ['pairs', 'Pairs'],
+  ];
+</script>
+
+<div class="page">
+  <header class="top">
+    <div class="title">
+      <h1>See the world by the weekend</h1>
+      <p>Set your flights and the kind of city you want. The map keeps only what fits.</p>
+    </div>
+    <div class="actions">
+      {#if result}
+        <p class="count" aria-live="polite">{result.airportCount.toLocaleString()} airports · {result.cityCount.toLocaleString()} cities</p>
+      {/if}
+      <div class="views" role="group" aria-label="Show on map">
+        {#each views as [v, label] (v)}
+          <button type="button" aria-pressed={filters.view === v} onclick={() => (filters.view = v)}>{label}</button>
+        {/each}
+      </div>
+      <button type="button" class="share" onclick={share}>{copied ? 'Link copied' : 'Copy share link'}</button>
+    </div>
+  </header>
+
+  {#if error}
+    <p class="status">Couldn't load the map data: {error}</p>
+  {:else if !data || !result}
+    <p class="status">Loading airports and cities…</p>
+  {:else}
+    <main class="layout">
+      <div class="mapwrap">
+        <MapView {data} {result} view={filters.view} maxFlightH={filters.maxFlightH} bind:world={filters.world} {hovered} />
+      </div>
+
+      <div class="drawer-tabs" role="group" aria-label="Filters">
+        <button type="button" aria-expanded={drawer === 'flights'} onclick={() => (drawer = drawer === 'flights' ? null : 'flights')}>Flights</button>
+        <button type="button" aria-expanded={drawer === 'cities'} onclick={() => (drawer = drawer === 'cities' ? null : 'cities')}>Cities</button>
+      </div>
+      <div class={['filters', { 'open-flights': drawer === 'flights', 'open-cities': drawer === 'cities' }]}>
+        <div class="f-flights"><FlightsCard {ukAirports} /></div>
+        <div class="f-cities"><CitiesCard {countryCodes} /></div>
+      </div>
+    </main>
+
+    <PairsTable pairs={result.pairs} bind:hovered />
+  {/if}
+
+  <footer>
+    <p>
+      First version: flight and taxi times are estimates from distance. Live prices, exact flight times, train times, weather and cost level come next.
+      Airports from <a href="https://ourairports.com/data/">OurAirports</a>; cities and map from <a href="https://www.naturalearthdata.com/">Natural Earth</a>.
+    </p>
+  </footer>
+</div>
+
+<style>
+  .page {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px 24px;
+  }
+  .title {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  h1 {
+    font-size: clamp(28px, 4vw, 44px);
+    line-height: 1;
+    color: var(--red);
+  }
+  .title p {
+    margin: 0;
+    color: var(--ink-soft);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .count {
+    margin: 0 6px 0 0;
+    font-weight: 700;
+  }
+  .views {
+    display: flex;
+  }
+  .views button,
+  .share,
+  .drawer-tabs button {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 3px solid var(--ink);
+    background: transparent;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .views button + button {
+    border-left: 0;
+  }
+  .views button[aria-pressed='true'] {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .share {
+    background: var(--ochre);
+  }
+  .status {
+    padding: 40px;
+    border: 4px dashed var(--ink);
+    font-size: 18px;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px 300px;
+    gap: 20px;
+    align-items: start;
+  }
+  .mapwrap {
+    height: min(78vh, 760px);
+    position: sticky;
+    top: 20px;
+  }
+  .filters {
+    display: contents;
+  }
+  .drawer-tabs {
+    display: none;
+  }
+  footer p {
+    margin: 0;
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+
+  @media (max-width: 1100px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .mapwrap {
+      grid-column: 1 / -1;
+      position: static;
+      height: 62vh;
+    }
+  }
+
+  /* Phones: map first, filters tucked into open/close tabs. */
+  @media (max-width: 700px) {
+    .page {
+      padding: 12px;
+      gap: 14px;
+    }
+    .layout {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0;
+    }
+    .mapwrap {
+      height: 58vh;
+    }
+    .drawer-tabs {
+      display: flex;
+      gap: 8px;
+      position: sticky;
+      bottom: 0;
+      z-index: 2;
+      padding: 10px 0;
+      background: var(--paper);
+    }
+    .drawer-tabs button {
+      flex: 1;
+    }
+    .drawer-tabs button[aria-expanded='true'] {
+      background: var(--ink);
+      color: var(--paper);
+    }
+    .filters {
+      display: block;
+    }
+    .f-flights,
+    .f-cities {
+      display: none;
+    }
+    .open-flights .f-flights,
+    .open-cities .f-cities {
+      display: block;
+    }
+  }
+</style>
