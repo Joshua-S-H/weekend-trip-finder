@@ -72,6 +72,15 @@
   const leg = (o: FlightOption) => `${day(o.depart)} ${time(o.depart)} ${o.from} → ${time(o.arrive)} ${o.to}${day(o.arrive) !== day(o.depart) ? ` (${day(o.arrive)})` : ''}`;
   const legNote = (o: FlightOption) => `${o.stops ? `${o.stops} stop${o.stops > 1 ? 's' : ''}` : 'direct'}${o.airline ? ` · ${o.airline}` : ''}`;
 
+  /** Airports whose full flight lists are open (otherwise only the first few show). */
+  const SHOW = 3;
+  let expanded = $state(new Set<string>());
+  const toggle = (iata: string) => {
+    const next = new Set(expanded);
+    if (!next.delete(iata)) next.add(iata);
+    expanded = next;
+  };
+
   /** The cheapest few airports in view that haven't been checked yet. */
   const toCheck = $derived.by(() => {
     const seen = new Set<string>();
@@ -150,20 +159,7 @@
                     Checking…
                   {:else if isCheck(c)}
                     {#if c.ok}
-                      <div class="legs">
-                        <span class="dir">Out</span>
-                        <ul>
-                          {#each c.outbound ?? [] as o, i (i)}<li class={{ first: i === 0 }}>{leg(o)} <span class="sub">{legNote(o)}</span></li>{/each}
-                        </ul>
-                        <span class="dir">Back</span>
-                        {#if c.returns?.length}
-                          <ul>
-                            {#each c.returns as o, i (i)}<li class={{ first: i === 0 }}>{leg(o)} <span class="sub">{legNote(o)}</span></li>{/each}
-                          </ul>
-                        {:else}
-                          <span class="sub">Return times not available, see Google Flights</span>
-                        {/if}
-                      </div>
+                      {@render legs(p.airport.iata, c)}
                     {:else}
                       <span class="no">No flights in your windows</span>
                     {/if}
@@ -183,6 +179,35 @@
     {/if}
   {/if}
 </section>
+
+{#snippet flight(o: FlightOption, i: number)}
+  <li class={{ first: i === 0 }}>
+    {#if o.link}<a href={o.link} target="_blank" rel="noopener" title="Open on Google Flights to book">{leg(o)}</a>{:else}{leg(o)}{/if}
+    <span class="sub">{legNote(o)}{i > 0 && o.price ? ` · £${o.price}` : ''}</span>
+  </li>
+{/snippet}
+
+{#snippet legs(iata: string, c: FlightCheck)}
+  <div class="legs">
+    <span class="dir">Out</span>
+    <ul>
+      {#each (expanded.has(iata) ? c.outbound : c.outbound?.slice(0, SHOW)) ?? [] as o, i (i)}{@render flight(o, i)}{/each}
+    </ul>
+    <span class="dir">Back</span>
+    {#if c.returns?.length}
+      <ul>
+        {#each expanded.has(iata) ? c.returns : c.returns.slice(0, SHOW) as o, i (i)}{@render flight(o, i)}{/each}
+      </ul>
+    {:else}
+      <span class="sub">Return times not available, {#if c.link}<a href={c.link} target="_blank" rel="noopener">see Google Flights</a>{:else}see Google Flights{/if}</span>
+    {/if}
+  </div>
+  {#if Math.max(c.outbound?.length ?? 0, c.returns?.length ?? 0) > SHOW}
+    <button type="button" class="more" onclick={() => toggle(iata)}>
+      {expanded.has(iata) ? 'Show fewer' : `Show all (${c.outbound?.length ?? 0} out, ${c.returns?.length ?? 0} back)`}
+    </button>
+  {/if}
+{/snippet}
 
 <style>
   .results {
@@ -287,6 +312,27 @@
   }
   .legs li {
     white-space: nowrap;
+  }
+  .legs a {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--red);
+    text-underline-offset: 2px;
+  }
+  .legs a:hover {
+    color: var(--red);
+  }
+  .more {
+    margin-top: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--red);
+    text-decoration: underline;
+    cursor: pointer;
   }
   .legs li.first {
     font-weight: 700;

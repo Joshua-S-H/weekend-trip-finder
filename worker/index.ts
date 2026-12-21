@@ -241,6 +241,7 @@ export interface FlightOption {
   airline: string;
   minutes: number;
   price: number;
+  link?: string; // Google Flights page where this flight can be picked and booked
 }
 
 export interface FlightCheck {
@@ -277,6 +278,20 @@ function options(data: Record<string, any>): FlightOption[] {
 }
 
 const strip = ({ token: _t, ...o }: FlightOption & { token?: string }): FlightOption => o;
+
+/** Most flights we keep each way (the first search already returns every flight in the window). */
+const MAX_OPTIONS = 40;
+
+/** A free Google Flights search for one airport pair and dates (no SerpApi search used). */
+function gfLink(from: string, to: string, out: string, back: string): string {
+  const q = `Flights from ${from} to ${to} on ${out} through ${back}`;
+  return `https://www.google.com/travel/flights?hl=en-GB&curr=GBP&q=${encodeURIComponent(q)}`;
+}
+
+const metaLink = (data: Record<string, any> | null | undefined) => {
+  const u = data?.search_metadata?.google_flights_url;
+  return typeof u === 'string' && u.startsWith('https://') ? u : '';
+};
 
 /**
  * Cheapest round trip that leaves, and gets home, inside the given hour windows.
@@ -315,19 +330,23 @@ async function flights(req: Request, env: Env, url: URL): Promise<Response> {
   };
   const data = await serpapi(env, device, params);
   if (!data) return json({ error: 'upstream', message: 'Google Flights didn’t answer. Try again in a bit.' }, 502, headers);
-  const link = typeof data.search_metadata?.google_flights_url === 'string' && data.search_metadata.google_flights_url.startsWith('https://')
-    ? data.search_metadata.google_flights_url
-    : '';
+  const link = metaLink(data);
   const outs = options(data);
 
   let result: FlightCheck = { ok: false, link };
   if (outs.length) {
     let returns: FlightOption[] = [];
-    if (outs[0] && (outs[0] as { token?: string }).token) {
-      const back2 = await serpapi(env, device, { ...params, departure_token: (outs[0] as { token?: string }).token! });
-      if (back2) returns = options(back2).slice(0, 3).map(strip);
+    const token = (outs[0] as { token?: string }).token;
+    if (token) {
+      const back2 = await serpapi(env, device, { ...params, departure_token: token });
+      if (back2) {
+        // This page already has the cheapest outbound picked, so it lists these returns.
+        const retLink = metaLink(back2) || gfLink(outs[0].from, outs[0].to, out, back);
+        returns = options(back2).slice(0, MAX_OPTIONS).map((o) => ({ ...strip(o), link: retLink }));
+      }
     }
-    result = { ok: true, price: returns[0]?.price ?? outs[0].price, outbound: outs.slice(0, 3).map(strip), returns, link };
+    const outbound = outs.slice(0, MAX_OPTIONS).map((o) => ({ ...strip(o), link: gfLink(o.from, o.to, out, back) }));
+    result = { ok: true, price: returns[0]?.price ?? outs[0].price, outbound, returns, link };
   }
   if (env.CACHE) await env.CACHE.put(key, JSON.stringify(result), { expirationTtl: FLIGHTS_TTL });
   return json({ cached: false, result }, 200, headers);

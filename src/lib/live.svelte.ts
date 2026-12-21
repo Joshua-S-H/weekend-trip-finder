@@ -22,6 +22,7 @@ export interface FlightOption {
   airline: string;
   minutes: number;
   price: number;
+  link?: string;
 }
 
 export interface FlightCheck {
