@@ -1,6 +1,6 @@
-# Weekend Trip Finder: plan (draft v1)
+# Weekend Trip Finder: plan (draft v2)
 
-Status: draft, waiting on answers to the open questions at the bottom. Anything marked **(assumed)** is a guess to be confirmed.
+Status: draft v2, updated with Joshua's answers. Anything marked **(assumed)** is a guess to be confirmed.
 
 ## 1. What we're building
 
@@ -8,73 +8,97 @@ A one-page website for picking a weekend away from the UK. You pick your home ai
 
 Success looks like: from opening the page to a shortlist of 3 to 5 places in under a minute.
 
-## 2. Core user flow
+## 2. Decisions so far (from Joshua, 21 Dec 2026)
 
-1. **Choose origin.** Chip picker: LHR, LGW, STN, LTN, LCY, SEN, or "All London" (selects all six). Other UK airports later **(assumed)**.
-2. **Choose the weekend.** Default to next weekend; let people pick another one.
-3. **Filter flights**
-   - Max price (return, per person)
-   - Max flight time (one way)
-   - Outbound departure window (e.g. Fri 17:00 to 22:00)
-   - Return departure window (e.g. Sun 15:00 to 21:00)
-4. **Filter destinations**
-   - City population range (small towns to big capitals)
-   - Max ground travel time from the arrival airport to the city
-5. **Choose what the map shows** (toggle): valid airports, valid cities, or valid airport-to-city pairs (drawn as short connecting lines).
-6. **Click anything** for a card: cheapest flight, times, city blurb, onward travel time, and a link out to book.
+- Prices must be **fresh**, and the site must **not add anything on top** (no affiliate markup; links go to Google Flights / the airline).
+- **Just for Joshua and friends**, not public. Repo stays private.
+- Origins: **any UK airport**, with **"London (any)" as the default**.
+- User sets their own **leave and return windows**.
+- Ground travel from airport to city: **taxi time and train time**, both shown.
+- Must **work on phones**; filters can collapse into an open/close drawer.
+- **Shareable links** that carry the filters.
+- **Weather is a should-have**, as a city filter.
+- Cities also need a **price filter** and a **country block list / allow list**.
+- Look: still choosing. Four style templates to pick from: https://claude.ai/artifact/5NScTdDiXwmBbjxpFH72ud
 
-## 3. Data
+## 3. Core user flow
 
-| Data | Source | Notes |
-|---|---|---|
-| Airports (location, codes) | [OurAirports](https://ourairports.com/data/) (public domain) | Filter to scheduled-service airports |
-| Cities and population | [GeoNames](https://www.geonames.org/) `cities15000` (CC BY) | Need attribution in footer |
-| Airport to city ground time | Pre-computed once | Start with distance-based estimate, upgrade to real road/rail times later |
-| Flight prices and times | See below | The hard part |
-| Base map shapes | [Natural Earth](https://www.naturalearthdata.com/) 1:50m (public domain) | Simplified further for the look |
+1. **Choose origin.** Chip picker, default "London (any)" (LHR, LGW, STN, LTN, LCY, SEN). Add any other UK airport.
+2. **Choose the weekend** and set the windows: leave between (e.g. Fri 17:00 to 22:00) and return between (e.g. Sun 15:00 to 21:00).
+3. **Filter flights:** max return price, max flight time.
+4. **Filter cities:** population range, max taxi time and/or max train time from the airport, cost level, weather (min temperature, rain), country allow list or block list.
+5. **Choose what the map shows:** valid airports, valid cities, or valid airport-to-city pairs.
+6. **Click anything** for a card: cheapest flight and times, taxi and train time, weather, cost level, link to book.
+7. **Share:** the URL always holds the current filters, plus a copy-link button.
 
-### Flight data: the main risk
+On phones the map fills the screen and filters live in a bottom drawer that opens and closes.
 
-There's no fully free, real-time flight price API any more. Amadeus closed its free Self-Service API in July 2026. Options:
+## 4. Data
 
-- **Travelpayouts / Aviasales Data API (recommended to try first).** Free with an affiliate account. Returns cached prices found by real users in the last few days, including departure dates and times. Not live, but good enough for "what's roughly cheap this weekend". Booking links earn a small commission, which could cover any future costs.
-- **Paid search APIs** (SerpApi Google Flights, Duffel, etc.). Live and accurate, but cost money per search.
-- **Schedules only, no prices.** Free-ish, but loses the price slider.
+| Data | Source | Cost | Notes |
+|---|---|---|---|
+| Airports | [OurAirports](https://ourairports.com/data/) | Free, public domain | Scheduled-service airports only |
+| Cities, population, country | [GeoNames](https://www.geonames.org/) `cities15000` | Free, CC BY | Attribution in footer |
+| Taxi time airport to city | [OpenRouteService](https://openrouteservice.org/) driving matrix | Free tier | Pre-computed once, stored as JSON |
+| Train time airport to city | Google Routes API (transit), or [Transitous](https://transitous.org/api/) if the repo becomes open source | Free within monthly caps | Pre-computed once. Transitous only allows open-source, non-commercial projects |
+| Weather | [Open-Meteo](https://open-meteo.com/) | Free for non-commercial use | Forecast up to 16 days ahead; past that, typical weather for the month |
+| City cost level | See section 5 | Free | |
+| Base map | [Natural Earth](https://www.naturalearthdata.com/) 1:110m | Free, public domain | Already very simplified, suits the fun style |
+| Flight prices and times | See section 6 | Free tier, then paid | |
 
-Approach: a nightly GitHub Action fetches cached prices for each origin airport to every destination for the next few weekends, and writes one compact JSON file per weekend into the site. The browser filters everything locally, so sliders feel instant and there's no server to pay for.
+## 5. City price filter: options
 
-## 4. Architecture
+Joshua wasn't sure what to measure city prices by. Options:
 
-- **Static site**, no backend. Built with Vite + Svelte + TypeScript **(assumed)**: small bundles, simple reactive state for the sliders.
-- **Map**: SVG drawn with d3-geo from Natural Earth shapes, not a tile map. This gives full control over the look (flat colours, hand-drawn feel, chunky outlines) and makes the glow/fade animations easy. Zoom and pan limited to Europe and North Africa.
-- **Data pipeline**: Node scripts in `scripts/` that build `public/data/*.json` (airports, cities, airport-city pairs, flights per weekend). Run by GitHub Actions on a schedule.
-- **Filtering**: all in the browser. A few thousand airport-city pairs and a few thousand flights filter in milliseconds.
+1. **Country price level (recommended to start).** Eurostat publishes how expensive each European country is compared with the EU average, free and official. Shown as £ / ££ / £££. Downside: one value per country, so Paris and Lyon look the same.
+2. **Typical hotel price for that weekend.** The most useful number for a weekend trip, but it needs live hotel searches, which use API calls (SerpApi Google Hotels shares the same free quota as flights). Good as a "check hotels" button on the city card later.
+3. **City cost-of-living index** (beer, coffee, meal prices). Fun and city-specific, but the good datasets (e.g. Numbeo) aren't free to reuse.
 
-## 5. Hosting (free)
+Plan: ship option 1, add option 2 on the city card if the quota allows.
 
-- **Cloudflare Pages (recommended)** or GitHub Pages. Both free for a static site. Cloudflare Pages works with a private repo on the free plan and gives preview links for each branch; GitHub Pages needs the repo to be public on a free account.
-- **GitHub Actions** runs the nightly data refresh for free (well within the free minutes).
-- The Travelpayouts API key lives in GitHub Actions secrets and never reaches the browser.
+## 6. Flight data: fresh prices, no markup
 
-## 6. Look and feel (direction to confirm)
+Amadeus closed its free Self-Service API in July 2026, and cached sources (like Travelpayouts) are days old, so they're out. Plan:
 
-Aim: feels like a travel poster or a board game map, not a dashboard.
+- **SerpApi Google Flights + Google Travel Explore.** Google's own prices, so nothing is added on top; booking goes through Google Flights to the airline. Free plan: 250 searches a month; Starter is $25/month for 1,000 if we outgrow it.
+- **Two-step search to save quota:**
+  1. *Explore:* one search per origin per weekend returns prices and flight lengths to many destinations at once. This paints the map.
+  2. *Exact times:* a normal Google Flights search per destination, only for places that pass the price and duration filters, to check the leave/return windows. Done when the user opens a destination, or for the top few automatically.
+- **Caching:** results kept for a few hours, so friends looking at the same weekend share searches.
+- **Fallback:** Duffel (airline prices, no markup) if SerpApi doesn't work out. Searches cost about $0.005 each past its free allowance.
+- To test early: whether "London (any)" can be one Explore search or needs one per airport (6 searches).
 
-- Flat, slightly textured sea and land with a limited palette (3 to 5 colours), countries without heavy borders.
-- Airports as chunky pins or stamps; valid ones pop and bounce in, invalid ones shrink to faint dots.
-- Characterful display font for headings, clean readable font for numbers.
-- Sliders styled like physical controls (luggage tags, ticket stubs, or dials), not default range inputs.
-- Avoid the generic look: no purple gradients, no glassy cards, no emoji icons, no centred hero with a big call-to-action.
+## 7. Architecture
 
-## 7. Milestones
+- **Static site** built with Vite + Svelte + TypeScript **(assumed)**.
+- **Map:** SVG drawn with d3-geo from Natural Earth shapes (as in the style templates), so the look is fully ours and glow/fade animations are easy.
+- **One small serverless function** (Cloudflare Pages Functions) holds the SerpApi key, calls SerpApi and caches results in Workers KV. The key never reaches the browser.
+- **Static data** (airports, cities, taxi/train times, cost levels) built by scripts in `scripts/` into `public/data/*.json`; rebuilt rarely.
+- **Filtering** happens in the browser, so sliders are instant.
+- **Filters in the URL** (query string), which gives shareable links for free.
 
-1. **Skeleton**: repo, Vite app, deploy to hosting, CI. Empty map on screen.
-2. **Map style**: base map in the chosen style, airports plotted. Review the look before building on it.
-3. **Static data**: airports, cities, airport-city pairs with ground times; population and ground-time sliders working.
-4. **Flight data**: pipeline fetching cached prices; origin picker, price, duration and time-window filters.
-5. **View modes and detail cards**: airports / cities / pairs toggle, click-through cards, booking links.
-6. **Polish**: animations, mobile layout, performance, attribution footer, nicer domain if wanted.
+## 8. Hosting (free)
 
-## 8. Open questions
+- **Cloudflare Pages:** free, works with a private repo, preview link per branch.
+- **Cloudflare Access** (free for up to 50 users) puts a simple email login in front of the site, so only Joshua and friends can use it and strangers can't burn the search quota.
+- Workers KV free tier covers the caching.
 
-Tracked in the project thread; answers will be folded back into this plan.
+## 9. Look and feel
+
+Four templates on the style canvas: travel poster, board game, sketchbook, night flight. Pick one (or mix bits) before milestone 2. Whatever the pick: limited palette, characterful display font, custom sliders, no purple gradients, glassy cards or emoji.
+
+## 10. Milestones
+
+1. **Skeleton:** Vite app, Cloudflare Pages deploy behind Cloudflare Access, empty map on screen.
+2. **Map style:** chosen style, airports plotted, mobile drawer layout.
+3. **Static city data:** cities, population, taxi and train times, cost level, country allow/block list.
+4. **Live flights:** serverless function, SerpApi Explore + exact times, caching, origin picker and flight filters.
+5. **Weather** filter.
+6. **View modes, detail cards, shareable links.**
+7. **Polish:** animations, performance, attribution footer.
+
+## 11. Still open
+
+- Which style (or mix)?
+- OK to sign up for SerpApi (free plan) and Cloudflare (free) when we reach milestones 1 and 4?
+- Long weekends (Thu to Mon) as well as Fri to Sun?
