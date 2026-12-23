@@ -83,16 +83,20 @@
     expanded = next;
   };
 
-  /** The cheapest few airports in view that haven't been checked yet. */
-  const toCheck = $derived.by(() => {
+  /** Every airport in the results that hasn't been checked yet, cheapest first. */
+  const unchecked = $derived.by(() => {
     const seen = new Set<string>();
-    for (const { p, c } of sorted.map((p) => ({ p, c: checkState?.(p.airport.iata) }))) {
-      if (c || seen.has(p.airport.iata)) continue;
-      seen.add(p.airport.iata);
-      if (seen.size >= 5) break;
+    for (const p of [...pairs].sort((a, b) => (value.price(a) as number) - (value.price(b) as number))) {
+      if (!checkState?.(p.airport.iata)) seen.add(p.airport.iata);
     }
     return [...seen];
   });
+  const BATCH = 7;
+  const searchesFor = (n: number) => Math.ceil(n / BATCH) * 2;
+  /** All of them if the searches left allow it, otherwise the cheapest that fit. */
+  const toCheck = $derived(
+    searchesFor(unchecked.length) <= searchesLeft ? unchecked : unchecked.slice(0, Math.floor(searchesLeft / 2) * BATCH),
+  );
   // ---- picking rows to send to friends
   let picked = $state(new Set<string>());
   const pick = (key: string) => {
@@ -160,11 +164,13 @@
     <h2 id="results-title">{pairs.length.toLocaleString()} {pairs.length === 1 ? 'pair fits' : 'pairs fit'}</h2>
     <p>
       One row per airport and city. Hover a row to find it on the map.
-      {#if live}“Check times” finds flights out and back inside your windows (2 searches each; free for friends for 6 hours after).{/if}
+      {#if live}Flight times are checked 7 places per search, out and back, inside your windows. Results are free for friends for 6 hours.{/if}
     </p>
     {#if live && toCheck.length}
-      <button type="button" class="batch" disabled={!canCheck || searchesLeft < toCheck.length * 2} onclick={() => onCheckMany?.(toCheck)}>
-        Check times for the {toCheck.length} cheapest ({toCheck.length * 2} searches)
+      <button type="button" class="batch" disabled={!canCheck || searchesLeft < searchesFor(toCheck.length)} onclick={() => onCheckMany?.(toCheck)}>
+        {toCheck.length === unchecked.length
+          ? `Get flight times for ${toCheck.length === 1 ? 'the 1 place' : `all ${toCheck.length} places`}`
+          : `Get flight times for the ${toCheck.length} cheapest`} ({searchesFor(toCheck.length)} searches)
       </button>
     {/if}
   </div>
@@ -277,7 +283,7 @@
         {#each expanded.has(iata) ? c.returns : c.returns.slice(0, SHOW) as o, i (i)}{@render flight(o, i)}{/each}
       </ul>
     {:else}
-      <span class="sub">Return times not available, {#if c.link}<a href={c.link} target="_blank" rel="noopener">see Google Flights</a>{:else}see Google Flights{/if}</span>
+      <span class="sub">No flights home found in your window</span>
     {/if}
   </div>
   {#if Math.max(c.outbound?.length ?? 0, c.returns?.length ?? 0) > SHOW}

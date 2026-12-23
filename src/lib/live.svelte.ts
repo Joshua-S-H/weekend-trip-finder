@@ -141,24 +141,51 @@ class Live {
     return `${this.searchKey}|${windows}|${iata}`;
   }
 
-  async checkTimes(from: string[], to: string, out: string, back: string, ot: string, rt: string, direct: boolean) {
-    const key = this.timesKey(`${ot}|${rt}|${direct ? 'd' : 'a'}`, to);
-    const set = (v: FlightCheck | 'busy' | { error: string }) => {
+  /** Places one batch search covers (Google Flights takes up to 7 destination airports). */
+  static BATCH = 7;
+
+  /**
+   * Flight times for many places: 2 searches for every 7 places (flights out, flights home).
+   * Runs the batches one after another so a failure stops before spending more.
+   */
+  async checkBatch(from: string[], places: string[], out: string, back: string, ot: string, rt: string, direct: boolean) {
+    const windows = `${ot}|${rt}|${direct ? 'd' : 'a'}`;
+    const setMany = (codes: string[], v: (c: string) => FlightCheck | 'busy' | { error: string }) => {
       const next = new Map(this.times);
-      next.set(key, v);
+      for (const c of codes) next.set(this.timesKey(windows, c), v(c));
       this.times = next;
     };
-    set('busy');
+    const chunks: string[][] = [];
+    for (let i = 0; i < places.length; i += Live.BATCH) chunks.push(places.slice(i, i + Live.BATCH));
+    setMany(places, () => 'busy');
     try {
-      const q = new URLSearchParams({ from: from.join(','), to, out, back, ot, rt });
-      if (direct) q.set('direct', '1');
-      const r = await api<{ result?: FlightCheck; message?: string; error?: string }>(`api/flights?${q}`);
-      if (!r.ok || !r.body.result) {
-        if (r.body.error === 'locked') this.status = 'locked';
-        set({ error: r.body.message || 'Couldn’t check times.' });
-      } else set(r.body.result);
-    } catch {
-      set({ error: 'Couldn’t reach the server.' });
+      for (let i = 0; i < chunks.length; i++) {
+        const chunk = chunks[i];
+        let failed = '';
+        try {
+          const q = new URLSearchParams({ from: from.join(','), to: chunk.join(','), out, back, ot, rt });
+          if (direct) q.set('direct', '1');
+          const r = await api<{ results?: Record<string, FlightCheck>; message?: string; error?: string }>(`api/batch?${q}`);
+          if (!r.ok || !r.body.results) {
+            if (r.body.error === 'locked') this.status = 'locked';
+            failed = r.body.message || 'Couldn’t check times.';
+          } else {
+            const res = r.body.results;
+            setMany(chunk, (c) => res[c] ?? { ok: false });
+          }
+        } catch {
+          failed = 'Couldn’t reach the server.';
+        }
+        if (failed) {
+          // Leave the rest unchecked so they can be tried again.
+          setMany(chunk, () => ({ error: failed }));
+          const rest = chunks.slice(i + 1).flat();
+          const next = new Map(this.times);
+          for (const c of rest) next.delete(this.timesKey(windows, c));
+          this.times = next;
+          break;
+        }
+      }
     } finally {
       void this.refreshStatus();
     }

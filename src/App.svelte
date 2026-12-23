@@ -70,13 +70,11 @@
 
   // Hour windows for exact-time checks, from the leave and return date-times.
   const windows = $derived(`${hourWindow(filters.leaveFrom, filters.leaveTo)}|${hourWindow(filters.returnFrom, filters.returnTo)}`);
-  function checkTimes(iata: string) {
+  function checkMany(iatas: string[]) {
     const [ot, rt] = windows.split('|');
-    return live.checkTimes(filters.originCodes, iata, filters.leaveFrom.slice(0, 10), filters.returnFrom.slice(0, 10), ot, rt, filters.direct);
+    return live.checkBatch(filters.originCodes, iatas, filters.leaveFrom.slice(0, 10), filters.returnFrom.slice(0, 10), ot, rt, filters.direct);
   }
-  async function checkMany(iatas: string[]) {
-    for (const iata of iatas) await checkTimes(iata);
-  }
+  const checkTimes = (iata: string) => checkMany([iata]);
 
   // Load weather for the cities that pass every other filter (debounced, only what's missing).
   let weatherTimer: ReturnType<typeof setTimeout> | undefined;

@@ -50,6 +50,8 @@ export default {
           return await explore(req, env, url);
         case '/api/flights':
           return await flights(req, env, url);
+        case '/api/batch':
+          return await batch(req, env, url);
         case '/api/costs':
           return await costs(env);
         default:
@@ -176,6 +178,8 @@ async function serpapi(env: Env, device: string, params: Record<string, string>)
   }
   await bump(env, device); // SerpApi counts the search even if it fails
   const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+  // "Google Flights hasn't returned any results for this query." just means no flights.
+  if (typeof data.error === 'string' && /returned any results/i.test(data.error)) return { best_flights: [], other_flights: [] };
   if (!res.ok || data.error) {
     console.error('SerpApi error', res.status, data.error);
     return null;
@@ -354,6 +358,69 @@ async function flights(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if (env.CACHE) await env.CACHE.put(key, JSON.stringify(result), { expirationTtl: FLIGHTS_TTL });
   return json({ cached: false, result }, 200, headers);
+}
+
+/** Most destination airports Google Flights takes in one search. */
+const BATCH_SIZE = 7;
+
+function gfOneWay(from: string, to: string, date: string): string {
+  const q = `One way flights from ${from} to ${to} on ${date}`;
+  return `https://www.google.com/travel/flights?hl=en-GB&curr=GBP&q=${encodeURIComponent(q)}`;
+}
+
+/**
+ * Flight times for up to 7 places at once, as one-way legs: one search for every flight out
+ * (London to all the places, inside the leave window) and one for every flight home
+ * (all the places to London, landing inside the home window). Results are saved per place.
+ */
+async function batch(req: Request, env: Env, url: URL): Promise<Response> {
+  if (!(await isUnlocked(req, env))) return json({ error: 'locked', message: 'Enter the passcode to use live prices.' }, 401);
+  const p = url.searchParams;
+  const codes = (s: string | null) => (s || '').toUpperCase().split(',').filter((c) => /^[A-Z]{3}$/.test(c));
+  const from = codes(p.get('from')).slice(0, 7);
+  const to = [...new Set(codes(p.get('to')))].slice(0, BATCH_SIZE);
+  const out = p.get('out') || '';
+  const back = p.get('back') || '';
+  const ot = p.get('ot') || '';
+  const rt = p.get('rt') || '';
+  const direct = p.get('direct') === '1';
+  const isDate = (d: string) => /^\d{4}-\d\d-\d\d$/.test(d);
+  const isHours = (h: string) => /^\d{1,2},\d{1,2}$/.test(h) && h.split(',').every((n) => +n >= 0 && +n <= 23);
+  if (!from.length || !to.length || !isDate(out) || !isDate(back) || back < out || !isHours(ot) || !isHours(rt))
+    return json({ error: 'bad-request', message: 'Missing airports, dates or times.' }, 400);
+
+  const base = `oneway:${[...from].sort().join(',')}:${out}:${back}:${ot}:${rt}${direct ? ':direct' : ''}`;
+  const results: Record<string, FlightCheck> = {};
+  if (env.CACHE) {
+    const hits = await Promise.all(to.map((c) => env.CACHE!.get(`${base}:${c}`, 'json') as Promise<FlightCheck | null>));
+    to.forEach((c, i) => hits[i] && (results[c] = hits[i]!));
+  }
+  const todo = to.filter((c) => !results[c]);
+  if (!todo.length) return json({ cached: true, results });
+
+  const headers = new Headers();
+  const device = await canSpend(req, env, headers);
+  if (typeof device !== 'string') return device;
+  const common = { engine: 'google_flights', type: '2', show_hidden: 'true', ...(direct ? { stops: '1' } : {}) };
+  const [outData, backData] = await Promise.all([
+    serpapi(env, device, { ...common, departure_id: from.join(','), arrival_id: todo.join(','), outbound_date: out, outbound_times: ot }),
+    serpapi(env, device, { ...common, departure_id: todo.join(','), arrival_id: from.join(','), outbound_date: back, outbound_times: `0,23,${rt}` }),
+  ]);
+  if (!outData || !backData) return json({ error: 'upstream', message: 'Google Flights didn’t answer. Try again in a bit.' }, 502, headers);
+
+  const outs = options(outData).map(strip);
+  const backs = options(backData).map(strip);
+  let thin = 0;
+  for (const c of todo) {
+    const o = outs.filter((f) => f.to === c).slice(0, MAX_OPTIONS).map((f) => ({ ...f, link: gfOneWay(f.from, f.to, out) }));
+    const b = backs.filter((f) => f.from === c).slice(0, MAX_OPTIONS).map((f) => ({ ...f, link: gfOneWay(f.from, f.to, back) }));
+    if (!o.length || !b.length) thin++;
+    const price = o.length && b.length ? o[0].price + b[0].price : undefined;
+    results[c] = { ok: o.length > 0, price, outbound: o, returns: b, link: o[0]?.link };
+    if (env.CACHE) await env.CACHE.put(`${base}:${c}`, JSON.stringify(results[c]), { expirationTtl: FLIGHTS_TTL });
+  }
+  console.log('batch', { places: todo.length, outFlights: outs.length, backFlights: backs.length, thin });
+  return json({ cached: false, results, found: { out: outs.length, back: backs.length } }, 200, headers);
 }
 
 // ---------- cost level
