@@ -61,7 +61,7 @@
     </div>
   </fieldset>
 
-  <LivePanel from={filters.originCodes} out={filters.leaveFrom.slice(0, 10)} back={filters.returnTo.slice(0, 10)} direct={filters.direct} />
+  <LivePanel from={filters.originCodes} out={filters.leaveFrom.slice(0, 10)} back={filters.returnFrom.slice(0, 10)} direct={filters.direct} />
 
   <Slider
     label="Max flight time"
@@ -76,7 +76,7 @@
 
   {#if live.results}
     <Slider label="Max return price" display="£{filters.maxPrice}" min={20} max={1000} step={10} bind:value={filters.maxPrice} />
-    <p class="small">Prices are per person, return, from Google Flights. Press “Check times” in the table to check your leave and return windows.</p>
+    <p class="small">Prices are per person, return, from Google Flights: the cheapest at any time of day on the first day of each window. Press “Check times” in the table to find flights inside your times.</p>
   {:else}
     <Slider label="Max return price" display="—" min={20} max={1000} value={filters.maxPrice} disabled note="Get live prices above to use this." />
     <p class="small">Flight times are estimates from distance until live prices are loaded.</p>

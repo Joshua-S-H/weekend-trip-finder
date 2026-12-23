@@ -24,12 +24,12 @@
   $effect(() => {
     const from = filters.originCodes;
     const out = filters.leaveFrom.slice(0, 10);
-    const back = filters.returnTo.slice(0, 10);
+    const back = filters.returnFrom.slice(0, 10);
     const direct = filters.direct;
     if (live.status === 'ready' && out && back) untrack(() => live.search(from, out, back, direct, true));
   });
   const liveNow = $derived(
-    live.results && live.searchKey === `${filters.originCodes.join(',')}|${filters.leaveFrom.slice(0, 10)}|${filters.returnTo.slice(0, 10)}|${filters.direct ? 'd' : 'a'}`
+    live.results && live.searchKey === `${filters.originCodes.join(',')}|${filters.leaveFrom.slice(0, 10)}|${filters.returnFrom.slice(0, 10)}|${filters.direct ? 'd' : 'a'}`
       ? live.results
       : null,
   );

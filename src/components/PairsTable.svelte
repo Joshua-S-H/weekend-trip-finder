@@ -57,7 +57,7 @@
     ['city', 'City', false],
     ['country', 'Country', false],
     ['pop', 'People', true],
-    ...(live ? [['price', 'Return', true] as [Col, string, boolean]] : []),
+    ...(live ? [['price', 'Return from', true] as [Col, string, boolean]] : []),
     ['flight', live ? 'Flight' : 'Flight ≈', true],
     ['taxi', 'Taxi', true],
     ...(hasTrain ? [['train', 'Train', true] as [Col, string, boolean]] : []),
