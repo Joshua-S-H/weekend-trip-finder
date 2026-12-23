@@ -164,8 +164,17 @@
       onCheck={checkTimes}
       onCheckMany={checkMany}
       searchesLeft={Math.min(live.left, live.deviceLeft)}
-      canCheck={live.status === 'ready' && live.left > 0 && live.deviceLeft > 0}
+      canCheck={live.status === 'ready' && live.left > 1 && live.deviceLeft > 1}
       {tripLabel}
+      blockedNote={live.status === 'locked'
+        ? 'Enter the passcode in the Flights panel to check flight times.'
+        : live.left === 0
+          ? 'This month’s searches are used up. They reset on the 1st; saved results still work.'
+          : live.deviceLeft === 0
+            ? 'You’ve used today’s searches on this device. They reset at midnight; saved results still work.'
+            : live.left + live.deviceLeft > 0 && Math.min(live.left, live.deviceLeft) < 2
+              ? 'Only 1 search left, and a check needs 2.'
+              : ''}
     />
   {/if}
 

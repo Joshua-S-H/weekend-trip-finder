@@ -18,8 +18,10 @@
     searchesLeft?: number;
     /** Leave and return windows, for the shared message. */
     tripLabel?: string;
+    /** Why checks can't run right now, if they can't. */
+    blockedNote?: string;
   }
-  let { pairs, live = false, hovered = $bindable(), checkState, onCheck, onCheckMany, canCheck = false, searchesLeft = 0, tripLabel = '' }: Props = $props();
+  let { pairs, live = false, hovered = $bindable(), checkState, onCheck, onCheckMany, canCheck = false, searchesLeft = 0, tripLabel = '', blockedNote = '' }: Props = $props();
 
   type Col = 'city' | 'country' | 'pop' | 'airport' | 'flight' | 'taxi' | 'train' | 'price' | 'weather' | 'cost';
   let sort = $state<{ col: Col; dir: 1 | -1 }>({ col: 'flight', dir: 1 });
@@ -164,8 +166,9 @@
     <h2 id="results-title">{pairs.length.toLocaleString()} {pairs.length === 1 ? 'pair fits' : 'pairs fit'}</h2>
     <p>
       One row per airport and city. Hover a row to find it on the map.
-      {#if live}Flight times are checked 7 places per search, out and back, inside your windows. Results are free for friends for 6 hours.{/if}
+      {#if live}Flight times are checked 7 places per search, out and back, inside your windows. Results are free for friends for 6 hours.{:else}To see flight times, first press “Get live prices” in the Flights panel.{/if}
     </p>
+    {#if live && blockedNote}<p class="blocked" role="status">{blockedNote}</p>{/if}
     {#if live && toCheck.length}
       <button type="button" class="batch" disabled={!canCheck || searchesLeft < searchesFor(toCheck.length)} onclick={() => onCheckMany?.(toCheck)}>
         {toCheck.length === unchecked.length
@@ -478,6 +481,12 @@
     height: 1px;
     overflow: hidden;
     clip: rect(0 0 0 0);
+  }
+  .blocked {
+    flex-basis: 100%;
+    margin: 0;
+    font-weight: 700;
+    color: var(--red);
   }
   .batch {
     min-height: 40px;
